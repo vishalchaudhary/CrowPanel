@@ -1,5 +1,5 @@
-# Builds the site from site/ and every */showcase/project.json, then publishes it
-# to GitHub Pages. Settings > Pages > Source must be "GitHub Actions".
+# Builds the site in website/ (Astro + Starlight). website/scripts/sync-projects.mjs
+# pulls in every */showcase/project.json first. Pushes to main publish to GitHub Pages.
 name: Site
 
 on:
@@ -18,16 +18,24 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
     steps:
-      - uses: actions/checkout@v4
-      - name: Build
-        run: python3 scripts/build_site.py _site
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      - run: npm run build
       - if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
       - if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
-          path: _site
+          path: website/dist
 
   deploy:
     if: github.event_name != 'pull_request'

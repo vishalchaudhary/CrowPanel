@@ -1,0 +1,52 @@
+/* Inter for everything, a sky-blue accent, and a quieter grey scale. */
+:root {
+	--sl-font: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--sl-content-width: 48rem;
+}
+:root,
+::backdrop {
+	--sl-color-accent-low: #0b2a3d;
+	--sl-color-accent: #0284c7;
+	--sl-color-accent-high: #bae6fd;
+	--sl-color-white: #ffffff;
+	--sl-color-gray-1: #e6e8ec;
+	--sl-color-gray-2: #c3c7cf;
+	--sl-color-gray-3: #8b919d;
+	--sl-color-gray-4: #555b67;
+	--sl-color-gray-5: #2c313a;
+	--sl-color-gray-6: #1c2027;
+	--sl-color-black: #121418;
+}
+:root[data-theme='light'],
+[data-theme='light'] ::backdrop {
+	--sl-color-accent-low: #e0f2fe;
+	--sl-color-accent: #0369a1;
+	--sl-color-accent-high: #0c4a6e;
+	--sl-color-white: #111318;
+	--sl-color-gray-1: #23272f;
+	--sl-color-gray-2: #3b414c;
+	--sl-color-gray-3: #5e6573;
+	--sl-color-gray-4: #9aa1ad;
+	--sl-color-gray-5: #d9dde3;
+	--sl-color-gray-6: #eef0f3;
+	--sl-color-gray-7: #f7f8fa;
+	--sl-color-black: #ffffff;
+}
+body { font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, .hero h1 { letter-spacing: -0.02em; }
+.sl-markdown-content h2 { font-weight: 650; }
+
+/* Home page hero */
+.hero { padding-block: clamp(2rem, 6vw, 4.5rem) 1rem; gap: 2rem; }
+.hero h1 { font-size: clamp(2.4rem, 5vw, 3.6rem); font-weight: 700; line-height: 1.05; }
+.hero .tagline { font-size: clamp(1.05rem, 1.6vw, 1.25rem); color: var(--sl-color-gray-2); max-width: 32rem; line-height: 1.55; }
+.hero .hero-html { width: min(100%, 32rem); }
+.hero-panel {
+	position: relative;
+	padding: clamp(0.8rem, 2vw, 1.25rem);
+	border-radius: 1.25rem;
+	background: linear-gradient(160deg, #2b2f38, #191c22);
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 2px 4px rgb(0 0 0 / 0.15), 0 30px 60px -24px rgb(0 0 0 / 0.55);
+}
+.hero-panel img { display: block; width: 100%; height: auto; border-radius: 3px; image-rendering: pixelated; }
+.hero-led { position: absolute; right: 0.45rem; top: 50%; width: 5px; height: 5px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 6px #4ade80; }

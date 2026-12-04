@@ -1,0 +1,42 @@
+---
+title: CrowPanel
+description: Open firmware for the Elecrow CrowPanel 2.8" ESP32 touch display, built around Home Assistant.
+template: splash
+editUrl: false
+hero:
+  title: Small touch screens for Home Assistant
+  tagline: Open firmware for the Elecrow CrowPanel 2.8". Each project turns the panel into one well-made screen for your home, with build guides and source.
+  image:
+    html: '<div class="hero-panel"><img src="/projects/now-playing/ferry-theatrical.png" alt="A CrowPanel showing a movie poster for what is playing" width="320" height="240"><span class="hero-led"></span></div>'
+  actions:
+    - text: Browse projects
+      link: '#projects'
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/vishalchaudhary/CrowPanel
+      icon: github
+      variant: minimal
+---
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import ProjectGrid from '../../components/ProjectGrid.astro';
+
+## Projects
+
+<ProjectGrid />
+
+## Why the CrowPanel
+
+<CardGrid>
+	<Card title="Small and self-contained" icon="laptop">
+		An ESP32 with a 320 × 240 touch screen in one small case. Power it from USB and it runs on its own.
+	</Card>
+	<Card title="Talks to Home Assistant" icon="random">
+		Projects read and control your entities over Home Assistant's REST API with a long-lived token.
+	</Card>
+	<Card title="Designed, not dashboards" icon="pencil">
+		Each screen is laid out for the panel's size and viewing distance, with anti-aliased type and real artwork.
+	</Card>
+	<Card title="One folder per project" icon="open-book">
+		Every project is a standalone PlatformIO folder with its own build guide, so you can flash just the one you want.
+	</Card>
+</CardGrid>

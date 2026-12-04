@@ -1,0 +1,31 @@
+---
+title: Hardware
+description: The CrowPanel 2.8" board these projects target, and how its pins are set up.
+---
+
+All projects target the **basic** Elecrow CrowPanel 2.8" (the ESP32 model, not the ESP32-S3 HMI series).
+
+| Part | Detail |
+| --- | --- |
+| Chip | ESP32-D0WDQ6, dual core, 240 MHz |
+| Memory | 4 MB flash, no PSRAM |
+| Screen | 2.8" ILI9341, 320 × 240, 16-bit colour |
+| Touch | Resistive, XPT2046 on CS 33 |
+| Power and flashing | USB, CH340 serial |
+
+## Pin setup
+
+The projects configure TFT_eSPI through `build_flags` in `platformio.ini`, so no library files need editing:
+
+| Signal | Pin |
+| --- | --- |
+| SCLK / MOSI / MISO | 14 / 13 / 12 (HSPI) |
+| CS / DC | 15 / 2 |
+| Backlight | 27, active high |
+| Touch CS | 33 |
+
+## Working within 4 MB and no PSRAM
+
+The board has about 300 KB of usable RAM and no PSRAM, so nothing can hold a full 320 × 240 frame
+buffer alongside Wi-Fi and TLS. The projects draw in strips straight to the screen, decode images in
+blocks, and keep large downloads in flash rather than RAM.

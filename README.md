@@ -22,36 +22,21 @@ pio run -t upload --upload-port /dev/cu.usbserial-XXX
 
 ## Adding a project
 
-1. Make a new folder with its own `platformio.ini` and `src/`. Keep credentials in
-   `src/secrets.h` (gitignored everywhere) and commit a `src/secrets.example.h`
-   with placeholders.
-2. Add `showcase/project.json` and a few 320x240 PNG screenshots next to it. Copy
-   [`nowplaying-firmware/showcase/project.json`](nowplaying-firmware/showcase/project.json)
-   as a start. Fields:
+Make a folder with its own `platformio.ini`, `src/` and `README.md`, add
+`showcase/project.json` plus a few 320x240 screenshots, and push. The site gives it a
+card on the home page, an overview page, a build guide (from its README) and roadmap
+entries. The manifest fields are listed on the site's
+[Add a project](https://crowpanel.getmanythings.com/add-a-project/) page.
 
-   | Field | Required | Meaning |
-   | --- | --- | --- |
-   | `slug` | yes | Page address: `/projects/<slug>/` |
-   | `name`, `tagline` | yes | Title and one line under it |
-   | `status` | yes | `shipped`, `building` (shows under Now) or `planned` (under Next) |
-   | `order` | | Position on the home page, lowest first |
-   | `accent` | | The project's colour on the site, such as `#FFB86B` |
-   | `updated` | | Date, `YYYY-MM-DD` |
-   | `summary` | | Paragraphs; the first one is on the home page |
-   | `screens` | | `{ "src", "caption" }` list; the first four are on the home page and in the hero |
-   | `features`, `needs` | | Lists for the project page |
-   | `plans` | | `{ "title", "detail", "when" }` with `when` = `now`, `next` or `later`; they go on the roadmap |
-
-3. Add a row to the table above, and push. The site rebuilds and the project shows up.
-
-Ideas that have no folder yet go in [`site/roadmap.json`](site/roadmap.json).
+Keep credentials in `src/secrets.h` (gitignored everywhere) and commit a
+`src/secrets.example.h` with placeholders.
 
 ## The site
 
-`scripts/build_site.py` (Python standard library only) builds the site from `site/`
-and every `*/showcase/project.json` into `_site/`, and `.github/workflows/pages.yml`
-publishes it on every push to `main`. To look at it locally:
+`website/` is an [Astro Starlight](https://starlight.astro.build/) site. Its
+`scripts/sync-projects.mjs` collects every `*/showcase/project.json` before each build,
+and `.github/workflows/pages.yml` publishes it on every push to `main`.
 
 ```bash
-python3 scripts/build_site.py && python3 -m http.server -d _site 8000
+cd website && npm ci && npm run dev
 ```
