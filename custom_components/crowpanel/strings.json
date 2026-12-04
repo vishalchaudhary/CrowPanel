@@ -1,0 +1,38 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Add a CrowPanel",
+        "description": "Enter the panel's address. The panel shows it on screen until it is set up; crowpanel.local works on most networks.",
+        "data": { "host": "Address" }
+      },
+      "confirm": {
+        "title": "CrowPanel found",
+        "description": "A CrowPanel was found at {host}. Pair it with Home Assistant? A code will appear on its screen."
+      },
+      "pair": {
+        "title": "Enter the code on the panel",
+        "description": "The panel now shows a 6-digit code. It works for 2 minutes.",
+        "data": { "code": "Code" }
+      },
+      "player": {
+        "title": "Pick what it shows",
+        "description": "Choose the media player to show first. You can change it, the design and the names later on the CrowPanel page in the sidebar.",
+        "data": { "player": "Media player" }
+      }
+    },
+    "error": {
+      "cannot_connect": "Couldn't reach the panel. Check that it is on and on the same network.",
+      "wrong_code": "That code doesn't match the one on the panel.",
+      "code_expired": "That code expired. A new one is on the panel now."
+    },
+    "abort": {
+      "already_configured": "This panel is already added.",
+      "already_paired": "This panel is paired with another Home Assistant. Remove it there first, or reinstall it with erase from the web installer.",
+      "cannot_connect": "Couldn't reach the panel.",
+      "not_crowpanel": "This device doesn't look like a CrowPanel.",
+      "no_url": "Home Assistant doesn't know its own local address. Set it under Settings > System > Network."
+    }
+  }
+}

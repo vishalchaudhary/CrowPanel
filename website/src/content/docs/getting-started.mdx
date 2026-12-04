@@ -19,9 +19,8 @@ on each project's page: it flashes the panel from your browser and needs no tool
 
 3. When flashing finishes, the installer asks for your Wi-Fi. Use a 2.4 GHz network.
 
-4. Click **Visit device**. The panel's setup page opens at its address on your network (the panel also
-   shows it on screen). Enter your Home Assistant address, the player to show and an access token, then
-   save. The panel connects straight away.
+4. Add the panel to Home Assistant with the CrowPanel integration: Home Assistant finds it, you type the
+   code shown on its screen and pick a media player. See [Home Assistant](/home-assistant/).
 
 </Steps>
 
@@ -30,10 +29,10 @@ If the installer doesn't offer Wi-Fi setup, the panel opens its own setup networ
 The panel shows its password. Join it, open `http://192.168.4.1` and pick your network.
 </Aside>
 
-<Aside type="caution">
-A Home Assistant long-lived token has the same access as your user. The panel keeps it in its own flash and
-never shows it again; changing the Home Assistant address on the setup page clears it. A CrowPanel
-integration for Home Assistant that pairs without a token is planned.
+<Aside type="tip">
+No HACS? Click **Visit device** in the installer (or open the address the panel shows) and use
+**Advanced: connect with an access token instead**. A long-lived token has the same access as your user;
+the panel keeps it in its own flash and never shows it again.
 </Aside>
 
 ## Build it yourself
@@ -63,7 +62,7 @@ code.
    pio run -t upload --upload-port /dev/cu.usbserial-XXX
    ```
 
-4. Set up Wi-Fi and Home Assistant as in steps 3 and 4 above, from the panel's setup network and setup page.
+4. Set up Wi-Fi and Home Assistant as in steps 3 and 4 above.
 
 </Steps>
 
