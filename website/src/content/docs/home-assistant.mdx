@@ -1,0 +1,74 @@
+---
+title: Home Assistant
+description: Pair CrowPanels with Home Assistant and manage them from the CrowPanel page in the sidebar.
+---
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+The CrowPanel integration connects panels to Home Assistant without access tokens, and adds a
+**CrowPanel** page to the sidebar where you choose what each panel shows. The panel itself only holds
+its Wi-Fi and what Home Assistant sends it.
+
+## Install the integration
+
+<Steps>
+
+1. In Home Assistant open **HACS**, then the menu (⋮) > **Custom repositories**.
+
+2. Add `https://github.com/vishalchaudhary/CrowPanel` with the type **Integration**.
+
+3. Find **CrowPanel** in HACS, download it, and restart Home Assistant.
+
+</Steps>
+
+## Pair a panel
+
+<Steps>
+
+1. Install a project on the panel from its page on this site, and set up Wi-Fi. See
+   [Getting started](/getting-started/).
+
+2. Home Assistant finds the panel on your network and shows it under **Settings > Devices & services**
+   as discovered. Click **Add**. If it doesn't appear, add the **CrowPanel** integration by hand and enter
+   the address the panel shows on screen, or `crowpanel.local`.
+
+3. The panel shows a 6-digit code. Type it into Home Assistant. Codes work for 2 minutes.
+
+4. Pick the media player to show. The panel starts straight away.
+
+</Steps>
+
+## The CrowPanel page
+
+Every paired panel appears on the **CrowPanel** page in the sidebar (for administrators). For each one
+you can choose:
+
+- **Project**: what the panel runs. Today that is Now Playing; switching projects over Wi-Fi comes
+  with over-the-air updates.
+- **Media player**: one player, or **Follow whatever is playing**.
+- **Design**: Theatrical, Marquee or Editorial.
+- **Player name** and **Room name**: the words printed on screen. Picking a player fills them in from
+  Home Assistant.
+
+You can still pick the player on the panel itself: hold a finger on the screen.
+
+## What the integration sets up
+
+- One Home Assistant user named **CrowPanel**. It isn't an administrator and can only sign in from your
+  local network. Each panel gets its own token for it.
+- A key for each panel, so only this Home Assistant can change it. Once paired, the panel's own web page
+  only shows its status.
+
+Removing a panel from **Settings > Devices & services** revokes its token and unlocks it, so it can be
+paired again. Removing the last panel removes the **CrowPanel** user.
+
+<Aside>
+If a panel was paired with a Home Assistant that no longer exists, reinstall it from the web installer
+and choose to erase it. That clears its pairing and settings.
+</Aside>
+
+## Without the integration
+
+If you don't use HACS, open the panel's address in a browser and use **Advanced: connect with an access
+token instead**. Enter Home Assistant's address, the media player and a
+[long-lived access token](https://www.home-assistant.io/docs/authentication/#your-account-profile).
+Changing the address clears the token, so the panel can't be pointed at another server to collect it.

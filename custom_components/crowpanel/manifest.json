@@ -1,0 +1,14 @@
+{
+  "domain": "crowpanel",
+  "name": "CrowPanel",
+  "codeowners": ["@vishalchaudhary"],
+  "config_flow": true,
+  "dependencies": ["http", "panel_custom", "websocket_api"],
+  "documentation": "https://crowpanel.getmanythings.com/home-assistant/",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/vishalchaudhary/CrowPanel/issues",
+  "requirements": [],
+  "version": "0.1.0",
+  "zeroconf": ["_crowpanel._tcp.local."]
+}

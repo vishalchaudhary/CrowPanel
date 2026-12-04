@@ -40,12 +40,13 @@ The screen turns off 2 minutes after the player turns off; touch it to wake it.
 
 The easiest way: open the [Now Playing page](https://crowpanel.getmanythings.com/projects/now-playing/)
 in Chrome or Edge, plug the panel in over USB and click **Install**. The installer
-flashes the latest release, asks for your Wi-Fi, then links to the panel's setup
-page, where you enter the Home Assistant address, the player to show and an
-access token. Nothing to build, and no `secrets.h`.
+flashes the latest release and asks for your Wi-Fi. Then add the panel in Home
+Assistant with the [CrowPanel integration](https://crowpanel.getmanythings.com/home-assistant/):
+type the code the panel shows, pick a player, and change the player, design and
+names later on the **CrowPanel** page in Home Assistant's sidebar.
 
-The setup page stays at `http://<panel address>/` (the panel shows the address
-when it isn't set up yet) for changing the player or token later.
+Without the integration, open the address the panel shows and use **Advanced:
+connect with an access token instead**.
 
 ## Build it yourself
 

@@ -45,19 +45,22 @@ Plans and ideas for new panels are on the [roadmap](https://crowpanel.getmanythi
 
 ## Quick start
 
-You need the basic CrowPanel 2.8" (ESP32 model), a USB cable, and Home Assistant with a
-[long-lived access token](https://www.home-assistant.io/docs/authentication/#your-account-profile).
+You need the basic CrowPanel 2.8" (ESP32 model), a USB data cable, and Home Assistant.
 
-```bash
-git clone https://github.com/vishalchaudhary/CrowPanel.git
-cd CrowPanel/nowplaying-firmware
-cp src/secrets.example.h src/secrets.h      # add your Home Assistant address and token
-uvx --with pip --from platformio pio run -t upload --upload-port /dev/cu.usbserial-XXX
-```
+1. **Install a project from your browser.** Open its page, for example
+   [Now Playing](https://crowpanel.getmanythings.com/projects/now-playing/), in Chrome or Edge, plug the
+   panel in and click **Install**. The installer flashes it and sets up Wi-Fi.
+2. **Add the CrowPanel integration to Home Assistant.** In HACS, add this repository as a custom
+   repository (type: Integration), install **CrowPanel** and restart Home Assistant.
+3. **Pair the panel.** Home Assistant finds it under Settings > Devices & services. Enter the code shown
+   on the panel's screen and pick a media player. No access token to create or paste.
+4. **Change it from the sidebar.** The **CrowPanel** page in Home Assistant's sidebar sets each panel's
+   player, design and names.
 
-On first start the panel opens a Wi-Fi setup network; join it and open `http://192.168.4.1` to
-pick your network. The full steps are in [Getting started](https://crowpanel.getmanythings.com/getting-started/)
-and each project's build guide.
+Details, and a token-based fallback for setups without HACS, are in
+[Getting started](https://crowpanel.getmanythings.com/getting-started/) and
+[Home Assistant](https://crowpanel.getmanythings.com/home-assistant/). To build from source with
+PlatformIO, see each project's build guide.
 
 ## Hardware
 
@@ -78,6 +81,8 @@ CrowPanel/
 │   ├── src/                 firmware; secrets.h is gitignored
 │   ├── tools/               previews, font and screenshot generators
 │   └── showcase/            project.json + screenshots for the website
+├── custom_components/
+│   └── crowpanel/           the Home Assistant integration (HACS): pairing and the sidebar page
 ├── website/                 the site (Astro Starlight), built from every showcase/
 └── .github/workflows/       builds and publishes the site to GitHub Pages
 ```

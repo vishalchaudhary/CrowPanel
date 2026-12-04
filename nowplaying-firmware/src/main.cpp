@@ -985,7 +985,7 @@ static String esc(const String &in) {
   return out;
 }
 
-static String setupPage(const String &note, bool bad, const Settings &cfg, const String &chosen) {
+static String setupPage(const String &note, bool bad, const Settings &cfg, const String &chosen, bool isPaired) {
   String h;
   h.reserve(4096);
   h += F("<!doctype html><html lang=en><head><meta charset=utf-8>"
@@ -998,10 +998,35 @@ static String setupPage(const String &note, bool bad, const Settings &cfg, const
          "button{margin-top:1.5rem;padding:.7rem 1.4rem;border:0;border-radius:.4rem;background:#ffb86b;color:#141b30;"
          "font:inherit;font-weight:700;cursor:pointer}.note{padding:.7rem .9rem;border-radius:.4rem;background:#1f3a2a}"
          ".bad{background:#4a1f26}fieldset{margin:1.5rem 0 0;padding:0 1rem 1rem;border:1px solid #3a4560;border-radius:.4rem}"
-         "legend{padding:0 .4rem;color:#9aa3b8}a{color:#ffb86b}</style></head><body><main>"
+         "legend{padding:0 .4rem;color:#9aa3b8}a{color:#ffb86b}summary{cursor:pointer;color:#9aa3b8;margin-top:1.5rem}"
+         "dl{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem}dt{color:#9aa3b8}dd{margin:0;word-break:break-all}"
+         "</style></head><body><main>"
          "<h1>CrowPanel</h1><p class=sub>Now Playing &middot; firmware " FW_VERSION "</p>");
   if (note.length()) h += String("<p class='note") + (bad ? " bad" : "") + "'>" + note + "</p>";
-  h += F("<form method=post action=/save>"
+  String showing = chosen == AUTO ? String("Whichever player is playing") : chosen.length() ? chosen : cfg.entity;
+  if (isPaired) {
+    h += F("<p>This panel is managed by Home Assistant. Change its player, design and names on the "
+           "<b>CrowPanel</b> page in Home Assistant's sidebar.</p><dl><dt>Home Assistant</dt><dd>");
+    h += esc(cfg.haBase);
+    h += F("</dd><dt>Showing</dt><dd>");
+    h += esc(showing);
+    h += F("</dd></dl><p><small>To connect it to another Home Assistant, remove it from this one first "
+           "(Settings &gt; Devices &amp; services &gt; CrowPanel).</small></p></main></body></html>");
+    return h;
+  }
+  h += F("<p>To set this panel up, add the <b>CrowPanel</b> integration to Home Assistant (from HACS). Home "
+         "Assistant finds the panel on your network and asks for a code that appears on its screen. You then "
+         "pick the player, design and names in Home Assistant.</p>");
+  if (cfg.haBase.length()) {
+    h += F("<dl><dt>Home Assistant</dt><dd>");
+    h += esc(cfg.haBase);
+    h += F("</dd><dt>Showing</dt><dd>");
+    h += esc(showing);
+    h += F("</dd></dl>");
+  }
+  h += note.length() ? F("<details open>") : F("<details>");
+  h += F("<summary>Advanced: connect with an access token instead</summary>"
+         "<form method=post action=/save>"
          "<label for=ha_url>Home Assistant address</label>"
          "<input id=ha_url name=ha_url required placeholder='http://homeassistant.local:8123' value='");
   h += esc(cfg.haBase);
@@ -1021,17 +1046,29 @@ static String setupPage(const String &note, bool bad, const Settings &cfg, const
   h += cfg.haToken.length() ? F("Saved. Leave blank to keep it.") : F("Paste the token here");
   h += F("'><small>In Home Assistant open your profile &gt; Security &gt; Long-lived access tokens &gt; "
          "Create token. The panel never shows it again, and changing the address above clears it.</small>"
-         "<small>A CrowPanel integration for Home Assistant that pairs without a token is planned. "
-         "Once it ships, this token becomes the advanced option.</small></fieldset>"
-         "<button>Save</button></form>"
+         "</fieldset><button>Save</button></form></details>"
          "<p><small><a href='https://crowpanel.getmanythings.com/projects/now-playing/'>Help and source</a></small></p>"
          "</main></body></html>");
   return h;
 }
 
-static Settings pendingCfg;   // a save from the setup page, for loop() to apply
-static String pendingPlayer;
+static Settings pendingCfg;   // a save from the setup page or Home Assistant, for loop() to apply
+static String pendingPlayer;  // the picker choice to apply; "-" leaves it as it is
+static int pendingDesign = -1;
 static bool savePending = false;
+
+// Pairing with the CrowPanel integration. While a code is on screen, Home
+// Assistant sends it back to get the key that every later API call carries.
+static String apiKey;          // NVS "api_key"; empty until paired
+static bool keyKept = false;   // the key is saved: Home Assistant finished setup with it
+static String pairCode;        // the code on screen
+static uint32_t pairUntil = 0;
+static uint8_t pairMisses = 0;
+static bool pairStarted = false, pairEnded = false;  // page task -> loop()
+static bool isPaired() {
+  Locked l;
+  return keyKept;
+}
 
 static void handleRoot() {
   Settings now;
@@ -1039,12 +1076,16 @@ static void handleRoot() {
   {
     Locked l;
     now = savePending ? pendingCfg : cfg;
-    choice = savePending ? pendingPlayer : chosen;
+    choice = savePending && pendingPlayer != "-" ? pendingPlayer : chosen;
   }
-  server.send(200, "text/html", setupPage("", false, now, choice));
+  server.send(200, "text/html", setupPage("", false, now, choice, isPaired()));
 }
 
 static void handleSave() {
+  if (isPaired()) {
+    server.send(403, "text/html", setupPage("Home Assistant manages this panel.", true, cfg, chosen, true));
+    return;
+  }
   String url = server.arg("ha_url"), token = server.arg("ha_token"), player = server.arg("entity");
   url.trim();
   token.trim();
@@ -1056,7 +1097,7 @@ static void handleSave() {
   {
     Locked l;
     next = savePending ? pendingCfg : cfg;
-    choice = savePending ? pendingPlayer : chosen;
+    choice = savePending && pendingPlayer != "-" ? pendingPlayer : chosen;
   }
   String why;
   if (!url.startsWith("http://") && !url.startsWith("https://"))
@@ -1064,7 +1105,7 @@ static void handleSave() {
   else if (player != AUTO && (!player.startsWith("media_player.") || player.indexOf(' ') >= 0))
     why = "The media player looks like media_player.living_room, or auto.";
   if (why.length()) {
-    server.send(400, "text/html", setupPage(why, true, next, choice));
+    server.send(400, "text/html", setupPage(why, true, next, choice, false));
     return;
   }
   // A new address drops the old token, so nobody on the network can point the
@@ -1087,27 +1128,243 @@ static void handleSave() {
   }
   String note = next.haToken.length() ? "Saved. The panel is connecting to Home Assistant now."
                                       : "Saved. Now paste an access token to finish.";
-  server.send(200, "text/html", setupPage(note, next.haToken.isEmpty(), next, player));
+  server.send(200, "text/html", setupPage(note, next.haToken.isEmpty(), next, player, false));
 }
 
 // Called from loop(): applies a save from the setup page.
 static void applySave() {
   String player;
+  int d;
   {
     Locked l;
     if (!savePending) return;
     cfg = pendingCfg;
     player = pendingPlayer;
+    d = pendingDesign;
+    pendingDesign = -1;
     savePending = false;
   }
   saveSettings();
-  selectPlayer(player);  // the same path as the picker on the panel
+  if (player != "-") selectPlayer(player);  // the same path as the picker on the panel
   setNames("");
+  if (d >= 0 && d != design) {
+    design = d;
+    prefs.putUChar("design", design);
+  }
   failures = 0;
   setupShown = false;
   shownKey = "";
   soon(0);
   Serial.println("settings saved");
+}
+
+
+// ---------- the API the CrowPanel integration uses ----------
+
+static String deviceId() {
+  String mac = WiFi.macAddress();
+  mac.replace(":", "");
+  mac.toLowerCase();
+  return mac;
+}
+
+static void sendJson(int code, const JsonDocument &doc) {
+  String out;
+  serializeJson(doc, out);
+  server.send(code, "application/json", out);
+}
+
+static void sendError(int code, const char *error) {
+  JsonDocument doc;
+  doc["error"] = error;
+  sendJson(code, doc);
+}
+
+static bool authorized() {
+  String given = server.header("Authorization");
+  Locked l;
+  if (!apiKey.length() || given.length() != apiKey.length() + 7 || !given.startsWith("Bearer ")) return false;
+  uint8_t diff = 0;  // compare every byte, so timing says nothing about the key
+  for (size_t i = 0; i < apiKey.length(); i++) diff |= given[i + 7] ^ apiKey[i];
+  return diff == 0;
+}
+
+static bool readBody(JsonDocument &doc) {
+  if (deserializeJson(doc, server.arg("plain")) || !doc.is<JsonObject>()) {
+    sendError(400, "bad_json");
+    return false;
+  }
+  return true;
+}
+
+static void handleInfo() {
+  JsonDocument doc;
+  doc["id"] = deviceId();
+  doc["model"] = "CrowPanel 2.8\"";
+  doc["project"] = "now-playing";
+  doc["version"] = FW_VERSION;
+  doc["paired"] = isPaired();
+  sendJson(200, doc);
+}
+
+static void handlePairStart() {
+  {
+    Locked l;
+    // A key Home Assistant never finished setting up with (the person closed
+    // the dialog) doesn't lock the panel: pairing can start again.
+    if (keyKept) return sendError(409, "already_paired");
+    char code[7];
+    snprintf(code, sizeof(code), "%06u", (unsigned)(esp_random() % 1000000UL));
+    pairCode = code;
+    pairUntil = millis() + 120000;
+    pairMisses = 0;
+    pairStarted = true;
+  }
+  JsonDocument doc;
+  doc["expires_in"] = 120;
+  sendJson(200, doc);
+}
+
+static void handlePairFinish() {
+  JsonDocument body;
+  if (!readBody(body)) return;
+  String code = body["code"] | "";
+  code.replace(" ", "");
+  String key;
+  {
+    Locked l;
+    if (keyKept) return sendError(409, "already_paired");
+    if (!pairCode.length() || (int32_t)(millis() - pairUntil) > 0) return sendError(410, "no_code");
+    if (code != pairCode) {
+      if (++pairMisses >= 5) {
+        pairCode = "";
+        pairEnded = true;
+      }
+      return sendError(403, "wrong_code");
+    }
+    char hex[33];
+    for (int i = 0; i < 4; i++) snprintf(hex + i * 8, 9, "%08x", (unsigned)esp_random());
+    apiKey = key = hex;
+    pairCode = "";
+    pairEnded = true;
+  }
+  JsonDocument doc;
+  doc["key"] = key;
+  doc["id"] = deviceId();
+  sendJson(200, doc);
+  Serial.println("paired with Home Assistant");
+}
+
+static void handleGetSettings() {
+  if (!authorized()) return sendError(401, "unauthorized");
+  JsonDocument doc;
+  {
+    Locked l;
+    const Settings &c = savePending ? pendingCfg : cfg;
+    doc["ha_url"] = c.haBase;
+    doc["token_set"] = c.haToken.length() > 0;
+    doc["entity"] = c.entity;
+    doc["player"] = savePending && pendingPlayer != "-" ? pendingPlayer : chosen;
+    doc["room_name"] = c.room;
+    doc["player_name"] = c.player;
+    doc["design"] = savePending && pendingDesign >= 0 ? pendingDesign : design;
+    doc["showing"] = entity;
+  }
+  sendJson(200, doc);
+}
+
+// Any of: ha_url, ha_token, entity, player ("" = entity, "auto", or an
+// entity ID), room_name, player_name, design (0 Theatrical, 1 Marquee, 2 Editorial).
+static void handlePostSettings() {
+  if (!authorized()) return sendError(401, "unauthorized");
+  JsonDocument body;
+  if (!readBody(body)) return;
+  Locked l;
+  Settings next = savePending ? pendingCfg : cfg;
+  String player = savePending ? pendingPlayer : String("-");
+  int d = savePending ? pendingDesign : -1;
+  if (body["ha_url"].is<const char *>()) {
+    String url = body["ha_url"].as<String>();
+    while (url.endsWith("/")) url.remove(url.length() - 1);
+    if (!url.startsWith("http://") && !url.startsWith("https://")) return sendError(400, "bad_ha_url");
+    if (url != next.haBase) next.haToken = "";  // the same rule as the setup page
+    next.haBase = url;
+  }
+  if (body["ha_token"].is<const char *>()) next.haToken = body["ha_token"].as<String>();
+  if (body["entity"].is<const char *>()) {
+    String e = body["entity"].as<String>();
+    if (!e.startsWith("media_player.")) return sendError(400, "bad_entity");
+    next.entity = e;
+  }
+  if (body["player"].is<const char *>()) {
+    player = body["player"].as<String>();
+    if (player.length() && player != AUTO && !player.startsWith("media_player.")) return sendError(400, "bad_player");
+  }
+  if (body["room_name"].is<const char *>()) next.room = body["room_name"].as<String>();
+  if (body["player_name"].is<const char *>()) next.player = body["player_name"].as<String>();
+  if (body["design"].is<int>()) {
+    d = body["design"].as<int>();
+    if (d < 0 || d >= DESIGNS) return sendError(400, "bad_design");
+  }
+  pendingCfg = next;
+  pendingPlayer = player;
+  pendingDesign = d;
+  savePending = true;
+  if (!keyKept) {  // the first settings from Home Assistant: pairing is complete
+    keyKept = true;
+    prefs.putString("api_key", apiKey);
+  }
+  server.send(200, "application/json", "{}");
+}
+
+// Home Assistant removed the panel: forget the key and the token it gave us.
+static void handleUnpair() {
+  if (!authorized()) return sendError(401, "unauthorized");
+  {
+    Locked l;
+    apiKey = "";
+    keyKept = false;
+    pendingCfg = savePending ? pendingCfg : cfg;
+    pendingCfg.haToken = "";
+    if (!savePending) {
+      pendingPlayer = "-";
+      pendingDesign = -1;
+    }
+    savePending = true;
+  }
+  prefs.remove("api_key");
+  server.send(200, "application/json", "{}");
+  Serial.println("unpaired");
+}
+
+// Called from loop(): shows the pairing code while Home Assistant waits for it.
+static bool pairingUp = false;
+static void showPairing() {
+  String code;
+  bool start, end;
+  uint32_t until;
+  {
+    Locked l;
+    start = pairStarted;
+    end = pairEnded;
+    pairStarted = pairEnded = false;
+    code = pairCode;
+    until = pairUntil;
+  }
+  if (start && code.length()) {
+    pairingUp = true;
+    setBacklight(true);
+    controlsUp = false;
+    message("Pair with Home Assistant",
+            "Enter this code in Home Assistant:\n\n          " + code.substring(0, 3) + " " + code.substring(3) +
+                "\n\nIt works for 2 minutes.");
+  }
+  if (pairingUp && (end || (int32_t)(millis() - until) > 0)) {
+    pairingUp = false;
+    setupShown = false;
+    shownKey = "";
+    soon(0);
+  }
 }
 
 static void serveSetupPage(void *) {
@@ -1120,10 +1377,25 @@ static void serveSetupPage(void *) {
 static void startServices() {
   server.on("/", HTTP_GET, handleRoot);
   server.on("/save", HTTP_POST, handleSave);
+  server.on("/api/info", HTTP_GET, handleInfo);
+  server.on("/api/pair/start", HTTP_POST, handlePairStart);
+  server.on("/api/pair/finish", HTTP_POST, handlePairFinish);
+  server.on("/api/settings", HTTP_GET, handleGetSettings);
+  server.on("/api/settings", HTTP_POST, handlePostSettings);
+  server.on("/api/unpair", HTTP_POST, handleUnpair);
+  const char *headers[] = {"Authorization"};
+  server.collectHeaders(headers, 1);
   server.onNotFound([] { server.sendHeader("Location", "/"); server.send(302, "text/plain", ""); });
   server.begin();
   xTaskCreatePinnedToCore(serveSetupPage, "setup-page", 8192, nullptr, 1, nullptr, 0);
-  if (MDNS.begin("crowpanel")) MDNS.addService("http", "tcp", 80);
+  if (MDNS.begin("crowpanel")) {
+    MDNS.addService("http", "tcp", 80);
+    // The CrowPanel integration in Home Assistant discovers panels by this.
+    MDNS.addService("crowpanel", "tcp", 80);
+    MDNS.addServiceTxt("crowpanel", "tcp", "id", deviceId());
+    MDNS.addServiceTxt("crowpanel", "tcp", "version", FW_VERSION);
+    MDNS.addServiceTxt("crowpanel", "tcp", "project", "now-playing");
+  }
 }
 
 // ---------- main ----------
@@ -1173,11 +1445,12 @@ static void connectWifi() {
 
 static void poll() {
   lastPoll = millis();
+  if (pairingUp) return;  // the pairing code stays up until it's used or expires
   if (!configured()) {
     if (!setupShown && WiFi.status() == WL_CONNECTED) {
       setBacklight(true);
-      message("Almost there", "On a phone or computer, open\n" + panelAddress() +
-                                  "\nto connect Home Assistant.");
+      message("Almost there", "Add this panel in Home Assistant\n(the CrowPanel integration), or open\n" +
+                                  panelAddress() + "\nfor other ways to connect.");
       setupShown = true;
     }
     return;
@@ -1232,6 +1505,8 @@ void setup() {
   cfgLock = xSemaphoreCreateMutex();
   prefs.begin("nowplaying", false);
   loadSettings();
+  apiKey = stored("api_key", "");
+  keyKept = apiKey.length() > 0;
   design = prefs.getUChar("design", THEATRICAL) % DESIGNS;
   chosen = prefs.getString("player", "");
   entity = chosen.length() && chosen != AUTO ? chosen : cfg.entity;
@@ -1252,6 +1527,7 @@ void setup() {
 void loop() {
   improv::loop();
   applySave();
+  showPairing();
   handleTouch();
   if (controlsUp && !fingerDown && millis() - controlsAt > CONTROLS_MS) {
     controlsUp = false;

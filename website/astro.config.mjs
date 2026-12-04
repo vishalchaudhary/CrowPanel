@@ -20,7 +20,7 @@ export default defineConfig({
 			customCss: ['@fontsource-variable/inter', './src/styles/custom.css'],
 			lastUpdated: false,
 			sidebar: [
-				{ label: 'Start here', items: ['getting-started', 'hardware'] },
+				{ label: 'Start here', items: ['getting-started', 'home-assistant', 'hardware'] },
 				{
 					label: 'Projects',
 					items: projects.map((p) => ({
