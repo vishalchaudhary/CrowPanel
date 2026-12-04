@@ -1,13 +1,14 @@
 // Draws the panel's screens on a computer, with the same code as the firmware.
 //   g++ -O2 -std=c++17 -Isrc tools/preview.cpp -o /tmp/preview
 //   /tmp/preview art.rgb 400 600 "Harbour Lights: The Night Ferry" "" Plex 1723 8475 out
-// art.rgb is raw 8-bit RGB (or "-" for none). Writes out-0.ppm .. out-3.ppm.
+// art.rgb is raw 8-bit RGB (or "-" for none). Writes out-0.ppm .. out-3.ppm,
+// and out-4.ppm / out-5.ppm: the player picker's two pages, with demo players.
 #include <stdio.h>
 #include <stdlib.h>
 
 #include <vector>
 
-#include "design.h"
+#include "picker.h"
 
 static uint16_t frame[240][320];
 
@@ -93,5 +94,18 @@ int main(int argc, char **argv) {
   paint(art, aw, ah);
   snprintf(path, sizeof(path), "%s-3.ppm", argv[9]);
   save(path);
+  players = {{"media_player.living_room", "Living room Apple TV", "playing", v.app, "Living room"},
+             {"media_player.bedroom", "Bedroom speaker", "paused", "Music", "Bedroom"},
+             {"media_player.kitchen", "Kitchen display", "idle", "", "Kitchen"},
+             {"media_player.study_tv", "Study TV", "off", "", "Study"},
+             {"media_player.web_browser", "Web browser", "unavailable", "", ""}};
+  for (int p = 0; p < 2; p++) {
+    pickerPage = p;
+    setupControlsLook();
+    layoutPicker(p ? "media_player.web_browser" : AUTO, p ? "media_player.web_browser" : "media_player.living_room");
+    paint(art, aw, ah);
+    snprintf(path, sizeof(path), "%s-%d.ppm", argv[9], 4 + p);
+    save(path);
+  }
   return 0;
 }

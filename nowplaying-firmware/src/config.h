@@ -27,13 +27,3 @@
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
 #endif
-
-// The names the designs print. The firmware reads them from its stored
-// settings; the desktop preview (tools/preview.cpp) uses the defaults above.
-#ifdef ARDUINO
-const char *roomName();
-const char *playerName();
-#else
-static inline const char *roomName() { return ROOM_NAME; }
-static inline const char *playerName() { return PLAYER_NAME; }
-#endif

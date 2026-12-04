@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/vishalchaudhary/CrowPanel/security/advisories/new
+    about: Report security issues privately, not in a public issue.
+  - name: Documentation
+    url: https://crowpanel.getmanythings.com
+    about: Getting started, hardware notes and each project's build guide.
