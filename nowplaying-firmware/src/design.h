@@ -10,6 +10,11 @@
 #include "render.h"
 #include "screen.h"
 
+// The names printed for the player that's showing. They start as the ones in
+// config.h; picking another player on the panel replaces them with its Home
+// Assistant name and area.
+static std::string playerName = PLAYER_NAME, roomName = ROOM_NAME;
+
 struct View {
   std::string title, artist, app;
   float position = 0, duration = 0;
@@ -140,7 +145,7 @@ static std::string timeLeft(float seconds) {
 }
 
 static std::string appLabel(const View &v) {
-  return v.app.empty() ? upper(PLAYER_NAME) : upper(v.app) + " \xC2\xB7 " + upper(ROOM_NAME);
+  return v.app.empty() ? upper(playerName) : upper(v.app) + " \xC2\xB7 " + upper(roomName);
 }
 
 // ---------- the three designs ----------
@@ -250,8 +255,8 @@ static void layoutEditorial(const View &v, bool tall, bool haveArt) {
     addTextAt(barlowSemi13Font, timeLeft(v.duration - v.position).c_str(), tx, 204, 0xFFFF, 96, AL_LEFT);
     addBar(tx, 306, 212, v.position / v.duration, grey(110), acc, 2);
   }
-  addTextAt(barlowLight10Font, fitLine(barlowLight10Font, (v.app.empty() ? upper(PLAYER_NAME)
-                                                                         : upper(v.app) + "  \xC2\xB7  " + upper(PLAYER_NAME)),
+  addTextAt(barlowLight10Font, fitLine(barlowLight10Font, (v.app.empty() ? upper(playerName)
+                                                                         : upper(v.app) + "  \xC2\xB7  " + upper(playerName)),
                                        tw, 102).c_str(),
             tx, 226, grey(190), 102, AL_LEFT);
 }
@@ -275,6 +280,9 @@ static void layoutControls(const View &v, int design) {
   itemCount = 0;
   lines_.clear();
   if (v.power) addIcon(ICON_POWER, POWER_X, POWER_Y);
+  // Which player this is; a tap here opens the player picker.
+  addTextAt(barlowMed12Font, fitLine(barlowMed12Font, upper(playerName) + "  \xC2\xBB", 230, 51).c_str(),
+            16, 27, grey(225), 51, AL_LEFT);
   addIcon(ICON_PREVIOUS, C_PREV, C_Y);
   addIcon(ICON_BIG_RING, C_PLAY, C_Y);
   playItem = itemCount;

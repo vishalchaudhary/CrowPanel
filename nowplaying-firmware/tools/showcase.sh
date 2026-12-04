@@ -39,6 +39,8 @@ sheet = Image.new("RGBA", (2 * fw + gap, 2 * fh + gap), (0, 0, 0, 0))
 for k, f in enumerate(frames):
     sheet.alpha_composite(f, ((k % 2) * (fw + gap), (k // 2) * (fh + gap)))
 sheet.save(f"{out}/designs.png", optimize=True)
+# The player picker (first artwork), in the same bezel.
+framed(Image.open(f"{tmp}/ferry-4.ppm").convert("RGB")).save(f"{out}/picker.png", optimize=True)
 PY
 rm -rf "$tmp"
 echo "Wrote showcase/*.png"

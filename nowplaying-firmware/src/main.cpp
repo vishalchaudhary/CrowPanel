@@ -2,7 +2,9 @@
 // (Theatrical, Marquee, Editorial); swipe left or right to change, and the
 // panel remembers the choice. Tap to show the media card's controls for a few
 // seconds. The panel reads the media player straight from Home Assistant's
-// REST API and sends play/pause/skip/seek/power back to it.
+// REST API and sends play/pause/skip/seek/power back to it. Hold a finger
+// down (or tap the player's name) to pick which media player to show, or
+// "Auto" to follow whichever one is playing.
 //
 // The board has no PSRAM, so the artwork is decoded in small blocks and
 // drawn straight to the screen instead of into a full frame buffer. The
@@ -25,9 +27,14 @@
 #include "esp32/rom/tjpgd.h"
 #include "design.h"
 #include "config.h"  // secrets.h (HA_BASE, HA_TOKEN) and the player to show
+#include "picker.h"
 
-static const char *ENTITY = HA_ENTITY;
-static const char *NAME = PLAYER_NAME;
+// The player picked on the panel, kept in NVS as "player": "" means HA_ENTITY
+// from config.h, AUTO follows whichever player is playing. selectPlayer is the
+// one place that changes it, so a later Home Assistant integration can set the
+// player the same way.
+static String chosen;
+static String entity = HA_ENTITY;  // the player shown now
 
 static const uint32_t POLL_MS = 2000;
 static const uint32_t SCREEN_OFF_MS = 2 * 60 * 1000;  // after the Apple TV turns off
@@ -37,7 +44,7 @@ TFT_eSPI tft;
 Preferences prefs;
 
 struct Media {
-  String state, title, artist, app, picture;
+  String state, title, artist, app, picture, name;
   float duration = 0, position = 0;
   time_t positionAt = 0;
 };
@@ -52,6 +59,12 @@ static uint8_t design = THEATRICAL;     // which poster design, kept in NVS
 static bool controlsUp = false;         // the tap-for-controls screen is showing
 static uint32_t controlsAt = 0;         // last touch on it; it hides after a while
 static const uint32_t CONTROLS_MS = 5000;
+static bool pickerUp = false;           // the player picker is showing
+static uint32_t pickerAt = 0;           // last touch on it
+static const uint32_t PICKER_MS = 30000;
+static const uint32_t HOLD_MS = 700;    // a finger held this long opens the picker
+static bool templateOk = true;          // Home Assistant renders templates for this token
+static uint32_t lastList = 0;           // when the player list was last read
 static String shownClock;               // what the progress area last showed
 static int failures = 0;
 static int lastCode = 0;
@@ -121,7 +134,7 @@ static bool beginHa(HTTPClient &http, const String &path) {
 
 static bool fetchState(Media &m) {
   HTTPClient http;
-  if (!beginHa(http, String("/api/states/") + ENTITY)) return false;
+  if (!beginHa(http, String("/api/states/") + entity)) return false;
   lastCode = http.GET();
   if (lastCode != HTTP_CODE_OK) {
     Serial.printf("state fetch failed: %d\n", lastCode);
@@ -130,7 +143,7 @@ static bool fetchState(Media &m) {
   }
   JsonDocument filter;
   filter["state"] = true;
-  for (const char *k : {"media_title", "media_artist", "app_name", "entity_picture",
+  for (const char *k : {"media_title", "media_artist", "app_name", "entity_picture", "friendly_name",
                         "media_duration", "media_position", "media_position_updated_at"})
     filter["attributes"][k] = true;
   JsonDocument doc;
@@ -147,6 +160,7 @@ static bool fetchState(Media &m) {
   m.artist = clean(a["media_artist"] | "");
   m.app = clean(a["app_name"] | "");
   m.picture = a["entity_picture"] | "";
+  m.name = clean(a["friendly_name"] | "");
   m.duration = a["media_duration"] | 0.0f;
   m.position = a["media_position"] | 0.0f;
   m.positionAt = parseIso(a["media_position_updated_at"] | "");
@@ -157,7 +171,7 @@ static void callService(const char *service, const String &extra = "") {
   HTTPClient http;
   if (!beginHa(http, String("/api/services/media_player/") + service)) return;
   http.addHeader("Content-Type", "application/json");
-  int code = http.POST(String("{\"entity_id\":\"") + ENTITY + "\"" + extra + "}");
+  int code = http.POST(String("{\"entity_id\":\"") + entity + "\"" + extra + "}");
   Serial.printf("%s: %d\n", service, code);
   http.end();
 }
@@ -172,7 +186,7 @@ static String artKey(const String &picture) {
 }
 
 static String screenKey(const Media &m) {
-  if (!active(m)) return "off:" + m.state;
+  if (!active(m)) return "off:" + entity + ":" + m.state;
   return m.title + "|" + m.artist + "|" + m.app + "|" + artKey(m.picture);
 }
 
@@ -182,6 +196,150 @@ static float positionNow(const Media &m) {
   if (m.state == "playing" && m.positionAt && t > 1700000000) p += t - m.positionAt;
   if (m.duration > 0) p = constrain(p, 0.0f, m.duration);
   return max(p, 0.0f);
+}
+
+// ---------- which player ----------
+
+static void poll();
+
+static int stateRank(const std::string &s) {
+  return s == "playing" ? 0 : s == "paused" || s == "buffering" ? 1 : s == "idle" || s == "on" ? 2
+         : s == "unavailable" ? 4 : 3;
+}
+
+static void addPlayer(const char *id, const char *name, const char *state, const char *app, const char *area) {
+  if (players.size() >= 40 || strncmp(id, "media_player.", 13)) return;
+  Player p;
+  p.id = id;
+  p.name = clean(*name ? name : id).c_str();
+  p.state = state;
+  p.app = clean(app).c_str();
+  p.area = clean(area).c_str();
+  players.push_back(p);
+}
+
+// Fast way: Home Assistant renders a short list (needs an admin's token).
+static bool listByTemplate() {
+  HTTPClient http;
+  if (!beginHa(http, "/api/template")) return false;
+  http.addHeader("Content-Type", "application/json");
+  JsonDocument req;
+  req["template"] =
+      "{% for s in states.media_player %}{{ s.entity_id }}|{{ s.name|replace('|','/') }}|{{ s.state }}|"
+      "{{ (s.attributes.app_name or '')|replace('|','/') }}|{{ (area_name(s.entity_id) or '')|replace('|','/') }}\n"
+      "{% endfor %}";
+  String body;
+  serializeJson(req, body);
+  int code = http.POST(body);
+  if (code != HTTP_CODE_OK) {
+    Serial.printf("template: %d\n", code);
+    if (code == 401 || code == 403) templateOk = false;
+    http.end();
+    return false;
+  }
+  String text = http.getString();
+  http.end();
+  players.clear();
+  int from = 0;
+  while (from < (int)text.length()) {
+    int nl = text.indexOf('\n', from);
+    if (nl < 0) nl = text.length();
+    String f[5];
+    int at = from;
+    for (int i = 0; i < 5; i++) {
+      int bar = i < 4 ? text.indexOf('|', at) : -1;
+      if (bar < 0 || bar > nl) bar = nl;
+      f[i] = text.substring(at, bar);
+      at = min(bar + 1, nl);
+    }
+    f[0].trim();
+    addPlayer(f[0].c_str(), f[1].c_str(), f[2].c_str(), f[3].c_str(), f[4].c_str());
+    from = nl + 1;
+  }
+  return true;
+}
+
+// Any token: read every entity's state, one at a time, keeping media players.
+static bool listByStates() {
+  HTTPClient http;
+  if (!beginHa(http, "/api/states")) return false;
+  http.setTimeout(15000);
+  int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    http.end();
+    return false;
+  }
+  JsonDocument filter;
+  filter["entity_id"] = true;
+  filter["state"] = true;
+  filter["attributes"]["friendly_name"] = true;
+  filter["attributes"]["app_name"] = true;
+  Stream &in = http.getStream();
+  players.clear();
+  bool ok = in.find("[");
+  while (ok) {
+    JsonDocument d;
+    if (deserializeJson(d, in, DeserializationOption::Filter(filter))) break;
+    addPlayer(d["entity_id"] | "", d["attributes"]["friendly_name"] | "", d["state"] | "",
+              d["attributes"]["app_name"] | "", "");
+    ok = in.findUntil(",", "]");
+  }
+  http.end();
+  return true;
+}
+
+static bool listPlayers() {
+  uint32_t started = millis();
+  bool ok = (templateOk && listByTemplate()) || listByStates();
+  lastList = millis();
+  std::stable_sort(players.begin(), players.end(), [](const Player &a, const Player &b) {
+    return stateRank(a.state) < stateRank(b.state);
+  });
+  Serial.printf("players: %d in %lu ms (%s)\n", (int)players.size(), millis() - started,
+                templateOk ? "template" : "states");
+  return ok;
+}
+
+// The names on screen: config.h's for the configured player, otherwise Home
+// Assistant's name and area.
+static void setNames(const String &friendly) {
+  if (entity == HA_ENTITY) {
+    playerName = PLAYER_NAME;
+    roomName = ROOM_NAME;
+    return;
+  }
+  playerName = friendly.length() ? friendly.c_str() : entity.c_str();
+  roomName = playerName;
+  for (const Player &p : players)
+    if (p.id == entity.c_str()) {
+      if (!friendly.length()) playerName = p.name;
+      if (!p.area.empty()) roomName = p.area;
+    }
+}
+
+static void showEntity(const String &id) {
+  if (id == entity) return;
+  entity = id;
+  setNames("");
+  shownKey = "";  // redraw for the new player
+  Serial.printf("player %s\n", entity.c_str());
+}
+
+// Picks what the panel shows: "" (config.h), AUTO, or an entity ID.
+static void selectPlayer(const String &choice) {
+  chosen = choice == HA_ENTITY ? String("") : choice;
+  prefs.putString("player", chosen);
+  if (chosen == AUTO) showEntity(autoPick(entity.c_str()).c_str());
+  else showEntity(chosen.length() ? chosen : String(HA_ENTITY));
+}
+
+// Auto: look again for a player that's playing. Every poll while this one
+// isn't playing, every 10 s while it is.
+static void followPlaying() {
+  if (chosen != AUTO) return;
+  uint32_t every = !templateOk ? 15000 : (now.state == "playing" ? 10000 : 0);
+  if (lastList && millis() - lastList < every) return;
+  if (listPlayers()) showEntity(autoPick(entity.c_str()).c_str());
 }
 
 // ---------- artwork ----------
@@ -532,7 +690,7 @@ static void drawAll(const Media &m) {
   if (!active(m)) {
     controlsUp = false;
     // The card offers only play (and power) when idle.
-    layoutScreen(NAME, power ? "Nothing playing" : "Unavailable", "",
+    layoutScreen(playerName, power ? "Nothing playing" : "Unavailable", "",
                  m.state == "idle" ? PLAY_ONLY : NO_BUTTONS, power);
     setBase(60, 66, 80);
     drawPlain(0, 0, W, H, tft.color565(baseR, baseG, baseB));
@@ -589,9 +747,62 @@ static void setDesign(int d) {
   Serial.printf("design %d\n", design);
 }
 
-// A tap on the idle or off screen: power, or play when idle.
+// ---------- player picker ----------
+
+static void drawPicker() {
+  setupControlsLook();
+  layoutPicker(chosen.c_str(), entity.c_str());
+  paintArea(0, 0, W, H);
+}
+
+static void openPicker() {
+  controlsUp = false;
+  pickerUp = true;
+  pickerAt = millis();
+  setBacklight(true);
+  if (!templateOk) message("Players", "Looking for media players...");
+  if (!listPlayers() && players.empty()) {
+    message("Players", "Couldn't list Home Assistant's\nmedia players.");
+    delay(2000);
+    pickerUp = false;
+    poll();
+    return;
+  }
+  pickerPage = 0;  // start on the page with the current choice
+  for (size_t i = 0; i < players.size(); i++)
+    if (chosen != AUTO && players[i].id == entity.c_str()) pickerPage = (i + 1) / PK_ROWS;
+  drawPicker();
+}
+
+static void closePicker() {
+  pickerUp = false;
+  shownKey = "";
+  poll();  // draws the player now chosen
+}
+
+static void turnPage(int by) {
+  int p = constrain(pickerPage + by, 0, pickerPages() - 1);
+  if (p == pickerPage) return;
+  pickerPage = p;
+  drawPicker();
+}
+
+static void tapPicker(int x, int y) {
+  pickerAt = millis();
+  if (y < PK_TOP && x > 230) return closePicker();
+  int r = pickerRowAt(x, y);
+  if (r == 0) selectPlayer(AUTO);
+  else if (r > 0) selectPlayer(players[r - 1].id.c_str());
+  else if (y >= PK_TOP + PK_ROWS * PK_ROW) return turnPage(x < W / 2 ? -1 : 1);
+  else return;
+  closePicker();
+}
+
+// A tap on the idle or off screen: the player's name, power, or play when idle.
 static void tapIdle(int x, int y) {
-  if (x > 260 && y < 52) {  // power, like the card: off when on, on when off
+  if (x < 240 && y < 48) {
+    openPicker();
+  } else if (x > 260 && y < 52) {  // power, like the card: off when on, on when off
     if (now.state == "unavailable") return;  // no button shown
     callService(poweredOn(now) ? "turn_off" : "turn_on");
     soon(800);
@@ -604,7 +815,9 @@ static void tapIdle(int x, int y) {
 // A tap on the controls screen.
 static void tapControls(int x, int y) {
   controlsAt = millis();
-  if (x > 260 && y < 56) {
+  if (x < 240 && y < 48) {  // the player's name
+    openPicker();
+  } else if (x > 260 && y < 56) {
     if (now.state == "unavailable") return;
     callService(poweredOn(now) ? "turn_off" : "turn_on");
     soon(800);
@@ -636,8 +849,9 @@ static void tapControls(int x, int y) {
 // Touch: a finger down, moved, and lifted. A short firm drag sideways is a
 // swipe; anything else is a tap where the finger came down. Resistive touch
 // is noisy, so the finger counts as lifted only after a few empty readings.
-static bool fingerDown = false;
+static bool fingerDown = false, held = false;
 static int16_t downX, downY, lastX, lastY;
+static uint32_t downAt = 0;
 static uint8_t emptyReads = 0;
 
 static void onRelease() {
@@ -647,8 +861,17 @@ static void onRelease() {
     setBacklight(true);
     return;
   }
-  if (!shownKey.length()) return;  // a message is showing
+  if (held) {  // the hold already opened the picker
+    held = false;
+    return;
+  }
   int dx = lastX - downX, dy = lastY - downY;
+  if (pickerUp) {
+    if (abs(dy) >= 40 && abs(dy) > abs(dx)) turnPage(dy < 0 ? 1 : -1);  // swipe up: next page
+    else tapPicker(downX, downY);
+    return;
+  }
+  if (!shownKey.length()) return;  // a message is showing
   if (!active(now)) {
     tapIdle(downX, downY);
     return;
@@ -670,6 +893,8 @@ static void handleTouch() {
   if (tft.getTouch(&x, &y)) {
     if (!fingerDown) {
       fingerDown = true;
+      held = false;
+      downAt = millis();
       downX = lastX = x;
       downY = lastY = y;
     } else {
@@ -677,6 +902,12 @@ static void handleTouch() {
       lastY = y;
     }
     emptyReads = 0;
+    // Held still: open the player picker without waiting for the lift.
+    if (!held && !pickerUp && backlight && shownKey.length() && millis() - downAt > HOLD_MS &&
+        abs(lastX - downX) < 20 && abs(lastY - downY) < 20) {
+      held = true;
+      openPicker();
+    }
     return;
   }
   if (!fingerDown || ++emptyReads < 3) return;
@@ -705,6 +936,7 @@ static void connectWifi() {
 
 static void poll() {
   lastPoll = millis();
+  if (WiFi.status() == WL_CONNECTED && !pickerUp) followPlaying();
   Media m;
   if (WiFi.status() != WL_CONNECTED || !fetchState(m)) {
     failures++;
@@ -721,6 +953,8 @@ static void poll() {
   }
   failures = 0;
   now = m;
+  if (entity != HA_ENTITY && m.name.length() && playerName != m.name.c_str()) setNames(m.name);
+  if (pickerUp) return;  // the picker stays until a choice or Close
   String key = screenKey(m);
   if (key != shownKey) {
     setBacklight(true);
@@ -750,12 +984,15 @@ void setup() {
   digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
   setupTouch();
   design = prefs.getUChar("design", THEATRICAL) % DESIGNS;
+  chosen = prefs.getString("player", "");
+  if (chosen.length() && chosen != AUTO) entity = chosen;
+  setNames("");
   WiFi.mode(WIFI_STA);
   connectWifi();
   setenv("TZ", "UTC0", 1);
   tzset();
   configTime(0, 0, "pool.ntp.org", "time.google.com");
-  message("Now playing", String("Reading ") + NAME + "...");
+  message("Now playing", String("Reading ") + playerName.c_str() + "...");
 }
 
 void loop() {
@@ -764,10 +1001,11 @@ void loop() {
     controlsUp = false;
     drawPoster(now);
   }
+  if (pickerUp && !fingerDown && millis() - pickerAt > PICKER_MS) closePicker();
   if (millis() - lastPoll >= POLL_MS && !fingerDown) poll();
   if (millis() - lastTick >= 1000) {
     lastTick = millis();
-    if (active(now) && shownKey.length() && backlight && !fingerDown) drawProgress(now);
+    if (active(now) && shownKey.length() && backlight && !fingerDown && !pickerUp) drawProgress(now);
   }
   delay(15);
 }

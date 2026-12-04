@@ -25,6 +25,14 @@ Condensed. The accent colour is taken from the artwork.
   previous, play/pause, next, and the progress bar (tap it to jump there). The
   dots at the bottom show which design is chosen. Tap elsewhere to go back.
 - When the Apple TV is idle or off: power (top right), and play when idle.
+- **Hold a finger down** (or tap the player's name, top left of the controls or
+  the idle screen) to choose which media player to show. The list has every
+  `media_player` in Home Assistant, playing ones first, and **Auto** at the top,
+  which follows whichever player is playing (it stays on the current one while
+  it plays, so two players don't take turns). Swipe up or down for more. The
+  panel remembers the choice across restarts.
+
+![The player picker](showcase/picker.png)
 
 The screen turns off 2 minutes after the player turns off; touch it to wake it.
 
@@ -36,8 +44,14 @@ Copy `src/secrets.example.h` to `src/secrets.h` (it is gitignored), then:
    create a token named "CrowPanel", and paste it into `src/secrets.h` as `HA_TOKEN`.
    Treat `secrets.h` like a password.
 2. Set `HA_BASE` in `src/secrets.h` to Home Assistant's address as the panel sees it.
-3. Pick the player to show with `HA_ENTITY`, and the names printed on screen with
-   `ROOM_NAME` and `PLAYER_NAME` (see `src/secrets.example.h`).
+3. Pick the player to show first with `HA_ENTITY`, and the names printed on screen
+   for it with `ROOM_NAME` and `PLAYER_NAME` (see `src/secrets.example.h`). You can
+   change the player later on the panel; other players show their Home Assistant
+   name and area.
+
+The picker lists players with Home Assistant's template API, which needs a token
+from an admin user. With any other token it reads all states instead, which is
+slower, and Auto then checks every 15 seconds.
 
 ## Build and flash
 
