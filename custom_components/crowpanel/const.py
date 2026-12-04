@@ -15,7 +15,7 @@ STATIC_URL = "/crowpanel_static"
 
 DESIGNS = ["Theatrical", "Marquee", "Editorial"]
 
-# Projects a panel can run. Only Now Playing exists today; switching projects
-# needs over-the-air updates (phase 3 of the plan), so others are listed as
-# coming later.
-PROJECTS = [{"slug": "now-playing", "name": "Now Playing", "available": True}]
+SITE_URL = "https://crowpanel.getmanythings.com"
+# Every project with firmware, its latest version and where its images are;
+# written by website/scripts/sync-projects.mjs when the site is built.
+CATALOG_URL = f"{SITE_URL}/firmware/catalog.json"

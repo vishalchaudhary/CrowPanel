@@ -1,5 +1,6 @@
 """Pairing, the sidebar page's commands, and removal."""
 
+import hashlib
 import json
 
 from homeassistant import config_entries
@@ -9,7 +10,7 @@ from ipaddress import ip_address
 
 from custom_components.crowpanel.const import CONF_KEY, CONF_REFRESH_TOKEN_ID, CONF_USER_ID, DOMAIN, PANEL_URL
 
-from .conftest import BASE, DEVICE_ID, HOST, KEY
+from .conftest import BASE, DEVICE_ID, HOST, IMAGE, KEY, SITE, mock_site
 
 
 def _calls(mock, method, path):
@@ -20,7 +21,9 @@ async def _pair(hass, panel):
     """Walks the manual flow; returns the created entry."""
     hass.states.async_set("media_player.tv", "playing", {"friendly_name": "Den TV"})
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
-    assert result["step_id"] == "user"
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "manual"})
+    assert result["step_id"] == "manual"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"host": HOST})
     assert result["step_id"] == "pair"
     assert _calls(panel, "POST", "/api/pair/start")
@@ -30,7 +33,8 @@ async def _pair(hass, panel):
     assert result["errors"] == {"code": "wrong_code"}
 
     panel.clear_requests()
-    panel.get(f"{BASE}/api/info", json={"id": DEVICE_ID, "version": "2.2.0"})
+    mock_site(panel)
+    panel.get(f"{BASE}/api/info", json={"id": DEVICE_ID, "project": "now-playing", "version": "2.3.0", "ota": True})
     panel.post(f"{BASE}/api/pair/finish", json={"key": KEY, "id": DEVICE_ID})
     panel.post(f"{BASE}/api/settings", json={})
     panel.get(f"{BASE}/api/settings", json={"entity": "media_player.tv", "player": "", "design": 0})
@@ -111,3 +115,39 @@ async def test_zeroconf_discovery(hass, local_url, panel):
     assert result["step_id"] == "confirm"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["step_id"] == "pair"
+
+
+async def test_install_option_opens_the_sidebar(hass):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "install"})
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "use_sidebar"
+    assert PANEL_URL in hass.data["frontend_panels"]
+
+
+async def test_update_entity_and_install(hass, local_url, panel, hass_ws_client):
+    await _pair(hass, panel)
+    state = hass.states.get("update.crowpanel_den_tv_firmware")
+    assert state is not None, [s.entity_id for s in hass.states.async_all("update")]
+    assert state.state == "on"
+    assert state.attributes["installed_version"] == "2.3.0"
+    assert state.attributes["latest_version"] == "2.4.0"
+
+    panel.post(f"{BASE}/api/ota", json={"restarting": True})
+    await hass.services.async_call("update", "install", {"entity_id": state.entity_id}, blocking=True)
+    (call,) = _calls(panel, "POST", "/api/ota")
+    headers = call[3]
+    assert headers["Authorization"] == f"Bearer {KEY}"
+    assert headers["X-MD5"] == hashlib.md5(IMAGE).hexdigest()
+
+
+async def test_install_refuses_old_firmware(hass, local_url, panel, hass_ws_client):
+    entry = await _pair(hass, panel)
+    panel.clear_requests()
+    panel.get(f"{BASE}/api/info", json={"id": DEVICE_ID, "project": "now-playing", "version": "2.2.0"})
+    panel.get(f"{SITE}/catalog.json", json={"projects": []})
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "crowpanel/install", "entry_id": entry.entry_id, "project": "now-playing"})
+    msg = await ws.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "install_failed"
+    assert "USB" in msg["error"]["message"]
+    assert not _calls(panel, "POST", "/api/ota")

@@ -1,5 +1,27 @@
-// The CrowPanel page in Home Assistant's sidebar: every paired panel, and what
-// it runs and shows. Plain web component, no build step.
+// The CrowPanel page in Home Assistant's sidebar: set up new panels over USB,
+// pair the ones found on the network, and choose what each paired panel runs
+// and shows. Plain web component, no build step.
+
+// ESP Web Tools (the installer WLED and ESPHome use), pinned. It is loaded only
+// when the browser can talk to USB, the first time the page needs it.
+const ESP_WEB_TOOLS = "https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module";
+
+const ABORTS = {
+  already_configured: "This panel is already added.",
+  already_paired: "This panel is paired with another Home Assistant. Remove it there, or reinstall it with erase.",
+  cannot_connect: "Couldn't reach the panel. Check it's on and on the same network.",
+  no_url: "Home Assistant doesn't know its own local address. Set it under Settings > System > Network.",
+};
+
+// "2.10.0" > "2.9.1"
+const newer = (a, b) => {
+  const pa = String(a).split(".").map(Number), pb = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  }
+  return false;
+};
+
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -9,13 +31,26 @@ class CrowPanelPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._data = null;
     this._error = "";
-    this._loaded = false;
+    this._found = [];       // panels Home Assistant discovered and hasn't paired yet
+    this._pairing = null;   // { flowId, step, errors, busy, message } while pairing one
+    this._installing = {};  // entry_id -> message, while firmware goes over Wi-Fi
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._refreshFound(), 5000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
   }
 
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (first) this._load();
+    if (first) {
+      this._load();
+      this._refreshFound();
+    }
   }
 
   set narrow(narrow) {
@@ -34,6 +69,157 @@ class CrowPanelPanel extends HTMLElement {
       this._error = err.message || String(err);
     }
     this._render();
+  }
+
+  // Discovered, not yet paired: the zeroconf flows Home Assistant has open.
+  async _refreshFound() {
+    if (!this._hass || this._pairing) return;
+    try {
+      const flows = await this._hass.callWS({ type: "config_entries/flow/progress" });
+      const found = flows
+        .filter((f) => f.handler === "crowpanel" && f.context?.source === "zeroconf")
+        .map((f) => ({ flowId: f.flow_id, name: f.context?.title_placeholders?.name || "CrowPanel" }));
+      if (JSON.stringify(found) !== JSON.stringify(this._found)) {
+        const paired = found.length < this._found.length;
+        this._found = found;
+        this._renderFound();
+        if (paired) this._load();
+      }
+    } catch (_) {
+      // not fatal: the page still works without discovery
+    }
+  }
+
+  async _flow(data) {
+    const p = this._pairing;
+    p.busy = true;
+    this._renderFound();
+    try {
+      const r = await this._hass.callApi("POST", `config/config_entries/flow/${p.flowId}`, data);
+      p.busy = false;
+      if (r.type === "create_entry") {
+        this._pairing = null;
+        this._notify("Paired. The panel picks up its settings in a moment.");
+        this._found = [];
+        await this._load();
+        this._refreshFound();
+        return;
+      }
+      if (r.type === "abort") {
+        p.step = "done";
+        p.message = ABORTS[r.reason] || `Stopped: ${r.reason}`;
+      } else {
+        p.step = r.step_id;
+        p.errors = r.errors || {};
+      }
+    } catch (err) {
+      p.busy = false;
+      p.step = "done";
+      p.message = err.body?.message || err.message || "Pairing stopped.";
+    }
+    this._renderFound();
+  }
+
+  _foundHtml() {
+    const p = this._pairing;
+    if (!this._found.length && !p) return "";
+    const errors = { wrong_code: "That code doesn't match the one on the panel.", code_expired: "That code expired. A new one is on the panel now.", cannot_connect: "Couldn't reach the panel." };
+    const errorText = p && Object.values(p.errors || {}).map((e) => errors[e] || e).join(" ");
+    let body;
+    if (!p) {
+      body = this._found
+        .map((f) => `<div class="found"><span>${esc(f.name)}</span><button class="primary" data-flow="${esc(f.flowId)}">Pair</button></div>`)
+        .join("");
+    } else if (p.step === "pair") {
+      body = `<p>The panel now shows a 6-digit code. It works for 2 minutes.</p>
+        <label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" ${p.busy ? "disabled" : ""}></label>
+        ${errorText ? `<p class="warn">${esc(errorText)}</p>` : ""}
+        <div class="actions"><button class="primary" name="next" ${p.busy ? "disabled" : ""}>Pair</button><button name="cancel">Cancel</button></div>`;
+    } else if (p.step === "player") {
+      const players = this._players();
+      body = `<p>Which media player should it show first? You can change it below later.</p>
+        <label>Media player<select name="player">${players.map((m) => `<option value="${esc(m.id)}">${esc(m.name)} (${esc(m.state)})</option>`).join("")}</select></label>
+        ${errorText ? `<p class="warn">${esc(errorText)}</p>` : ""}
+        <div class="actions"><button class="primary" name="next" ${p.busy ? "disabled" : ""}>Finish</button><button name="cancel">Cancel</button></div>`;
+    } else if (p.step === "done") {
+      body = `<p class="warn">${esc(p.message)}</p><div class="actions"><button name="cancel">OK</button></div>`;
+    } else {
+      body = `<p class="meta">Talking to the panel…</p>`;
+    }
+    return `<section class="card"><h2>Found on your network</h2>${body}</section>`;
+  }
+
+  _renderFound() {
+    const slot = this.shadowRoot.querySelector("#found");
+    if (!slot) return;
+    slot.innerHTML = this._foundHtml();
+    for (const b of slot.querySelectorAll("[data-flow]")) {
+      b.onclick = () => {
+        this._pairing = { flowId: b.dataset.flow, step: "confirm", errors: {} };
+        this._flow({});  // confirm: the panel shows its code
+      };
+    }
+    const next = slot.querySelector("[name=next]");
+    if (next) {
+      next.onclick = () => {
+        const p = this._pairing;
+        if (p.step === "pair") this._flow({ code: slot.querySelector("[name=code]").value.trim() });
+        else if (p.step === "player") this._flow({ player: slot.querySelector("[name=player]").value });
+      };
+    }
+    const cancel = slot.querySelector("[name=cancel]");
+    if (cancel) {
+      cancel.onclick = async () => {
+        const p = this._pairing;
+        this._pairing = null;
+        if (p && p.step !== "done") {
+          // Leave the panel discoverable: drop this attempt; the panel announces itself again.
+          try { await this._hass.callApi("DELETE", `config/config_entries/flow/${p.flowId}`); } catch (_) {}
+        }
+        this._found = [];
+        this._renderFound();
+        this._refreshFound();
+      };
+    }
+    slot.querySelector("[name=code]")?.focus();
+  }
+
+  // Set up a new panel: flash it over USB from this browser, like WLED's and
+  // ESPHome's web installers. Web Serial needs Chrome or Edge on a computer,
+  // and a secure page (HTTPS, or localhost).
+  _installHtml(projects, site) {
+    const installable = projects.filter((p) => p.manifest_url);
+    const secure = window.isSecureContext;
+    const serial = "serial" in navigator;
+    let action;
+    if (!installable.length) {
+      action = `<p class="meta">Can't reach the firmware list on ${esc(site)} right now. Try again in a minute.</p>`;
+    } else if (!secure) {
+      action = `<p class="warn">Your browser only allows USB on secure pages, and this Home Assistant is open over plain
+        http. Open it over https (your Home Assistant Cloud address works), or use the installer at
+        <a href="${esc(site)}/getting-started/" target="_blank" rel="noreferrer">${esc(site.replace("https://", ""))}</a>,
+        which does the same from any computer. Home Assistant finds the panel afterwards.</p>`;
+    } else if (!serial) {
+      action = `<p class="warn">This browser can't use USB. Open this page in Chrome or Edge on a computer, or use the installer at
+        <a href="${esc(site)}/getting-started/" target="_blank" rel="noreferrer">${esc(site.replace("https://", ""))}</a>.</p>`;
+    } else {
+      action = `<label>Project<select name="install-project">
+          ${installable.map((p) => `<option value="${esc(p.manifest_url)}">${esc(p.name)} ${esc(p.version)}</option>`).join("")}
+        </select></label>
+        <esp-web-install-button manifest="${esc(installable[0].manifest_url)}">
+          <button slot="activate" class="primary">Install</button>
+        </esp-web-install-button>`;
+    }
+    return `<section class="card">
+        <h2>Set up a new panel</h2>
+        <ol>
+          <li>Plug the CrowPanel into this computer with a USB data cable.</li>
+          <li>Select Install, pick its port, and enter your Wi-Fi when asked.</li>
+          <li>It joins Wi-Fi and shows up under "Found on your network" here. Select Pair.</li>
+        </ol>
+        ${action}
+        <small>Panels from before firmware 2.3 also need this once, to get updates over Wi-Fi.</small>
+      </section>`;
   }
 
   _players() {
@@ -76,6 +262,12 @@ class CrowPanelPanel extends HTMLElement {
       playerOptions.push(`<option value="${esc(chosen)}" selected>${esc(chosen)} (not found)</option>`);
     const project = p.info?.project || "now-playing";
     const disabled = p.online ? "" : "disabled";
+    const current = projects.find((pr) => pr.slug === project);
+    const ota = p.online && p.info?.ota;
+    const busy = this._installing[p.entry_id];
+    const update = ota && current && newer(current.version, p.info.version) ? current.version : "";
+    const projectOptions = [...projects];
+    if (!current) projectOptions.unshift({ slug: project, name: project });
     return `
       <section class="card" data-entry="${esc(p.entry_id)}">
         <header>
@@ -89,14 +281,19 @@ class CrowPanelPanel extends HTMLElement {
           </div>
         </header>
         ${p.online ? "" : `<p class="warn">Can't reach this panel right now${p.error ? ` (${esc(p.error)})` : ""}. Settings can be changed once it's back.</p>`}
+        ${busy ? `<p class="meta"><b>${esc(busy)}</b></p>` : ""}
         <label>Project
-          <select name="project" ${disabled}>
-            ${projects
-              .map((pr) => `<option value="${esc(pr.slug)}" ${pr.slug === project ? "selected" : ""} ${pr.available ? "" : "disabled"}>${esc(pr.name)}</option>`)
-              .join("")}
+          <select name="project" ${ota && !busy ? "" : "disabled"}>
+            ${projectOptions.map((pr) => `<option value="${esc(pr.slug)}" ${pr.slug === project ? "selected" : ""}>${esc(pr.name)}</option>`).join("")}
           </select>
-          <small>More projects, installed over Wi-Fi, are on the way.</small>
+          <small>${
+            !p.online ? ""
+            : !ota ? "To switch projects or update over Wi-Fi, install once over USB with Set up a new panel below."
+            : update ? `Firmware ${esc(update)} is available.`
+            : "Switching installs the other project over Wi-Fi; it takes about a minute."
+          }</small>
         </label>
+        ${update && !busy ? `<div class="actions"><button name="update">Update to ${esc(update)}</button></div>` : ""}
         <label>Media player
           <select name="player" ${disabled}>${playerOptions.join("")}</select>
         </label>
@@ -123,11 +320,11 @@ class CrowPanelPanel extends HTMLElement {
     let body;
     if (this._error) body = `<p class="warn">Couldn't load the panels: ${esc(this._error)}</p>`;
     else if (!d) body = `<p class="meta">Loading…</p>`;
-    else if (!d.panels.length)
-      body = `<section class="card empty"><h2>No panels yet</h2><p>Install a project on your CrowPanel from
-        <a href="https://crowpanel.getmanythings.com" target="_blank" rel="noreferrer">crowpanel.getmanythings.com</a>,
-        then add it here. Home Assistant usually finds it on its own.</p></section>`;
-    else body = d.panels.map((p) => this._card(p, d.designs, d.projects, players)).join("");
+    else
+      body =
+        d.panels.map((p) => this._card(p, d.designs, d.projects, players)).join("") +
+        `<div id="found"></div>` +
+        this._installHtml(d.projects, d.site);
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -150,6 +347,8 @@ class CrowPanelPanel extends HTMLElement {
         button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
         button:disabled { opacity: 0.5; cursor: default; }
         .warn { color: var(--error-color, #db4437); margin: 0; }
+        ol { margin: 0; padding-left: 20px; line-height: 1.6; }
+        .found { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
         @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
       </style>
       <div class="toolbar">
@@ -166,6 +365,12 @@ class CrowPanelPanel extends HTMLElement {
     }
     this.shadowRoot.querySelector("[name=add]").onclick = () => this._go("/config/integrations/dashboard/add?domain=crowpanel");
     for (const card of this.shadowRoot.querySelectorAll(".card[data-entry]")) this._wire(card);
+    this._renderFound();
+    const button = this.shadowRoot.querySelector("esp-web-install-button");
+    if (button) {
+      if (!customElements.get("esp-web-install-button")) import(ESP_WEB_TOOLS).catch(() => this._notify("Couldn't load the installer. Check this computer's internet connection."));
+      this.shadowRoot.querySelector("[name=install-project]").onchange = (e) => button.setAttribute("manifest", e.target.value);
+    }
   }
 
   _wire(card) {
@@ -178,6 +383,28 @@ class CrowPanelPanel extends HTMLElement {
       field("player_name").value = name;
       field("room_name").value = room;
     };
+    const install = async (slug, what) => {
+      if (!confirm(`${what} on ${panel.title}? It takes about a minute, and the panel restarts. Keep it plugged in.`)) {
+        field("project").value = panel.info?.project || "now-playing";
+        return;
+      }
+      this._installing[entryId] = `${what}… about a minute. Keep the panel plugged in.`;
+      this._render();
+      try {
+        const r = await this._hass.callWS({ type: "crowpanel/install", entry_id: entryId, project: slug });
+        this._notify(`${panel.title} now runs firmware ${r.version}.`);
+      } catch (err) {
+        this._notify(err.message || "The install didn't finish.");
+      }
+      delete this._installing[entryId];
+      await this._load();
+    };
+    field("project").onchange = (e) => {
+      const pr = this._data.projects.find((x) => x.slug === e.target.value);
+      install(e.target.value, `Install ${pr ? pr.name : e.target.value}`);
+    };
+    const upd = field("update");
+    if (upd) upd.onclick = () => install(panel.info?.project || "now-playing", "Update the firmware");
     field("device").onclick = async () => {
       const devices = await this._hass.callWS({ type: "config/device_registry/list" });
       const device = devices.find((d) => d.config_entries.includes(entryId));
