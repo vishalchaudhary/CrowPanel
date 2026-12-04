@@ -50,6 +50,15 @@ jobs:
         working-directory: ${{ matrix.project }}
         run: pio run
 
+  firmware-ok:
+    # One stable check name for branch protection, whatever projects exist.
+    name: Firmware builds
+    if: always()
+    needs: firmware
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.firmware.result }}" = success
+
   secrets:
     name: No secrets committed
     runs-on: ubuntu-latest
