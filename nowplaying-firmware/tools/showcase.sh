@@ -27,6 +27,8 @@ sheet = Image.new("RGB", (2 * 640 + 3 * gap, 2 * 480 + 3 * gap), (32, 33, 39))
 for k in range(4):
     sheet.paste(shots[k].resize((640, 480), Image.NEAREST), (gap + (k % 2) * (640 + gap), gap + (k // 2) * (480 + gap)))
 sheet.save(f"{out}/sheet.png", optimize=True)
+# The player picker, from the first artwork's run.
+Image.open(f"{tmp}/ferry-4.ppm").convert("RGB").save(f"{out}/picker.png", optimize=True)
 PY
 rm -rf "$tmp"
 echo "Wrote showcase/*.png"
