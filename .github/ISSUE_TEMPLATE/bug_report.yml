@@ -1,0 +1,32 @@
+name: Bug report
+description: Something on the panel or the website doesn't work as described.
+labels: [bug]
+body:
+  - type: dropdown
+    id: project
+    attributes:
+      label: Project
+      options:
+        - Now Playing
+        - Website
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Photos of the panel help.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Serial log
+      description: Output from `pio device monitor`, if you have it. Remove tokens and addresses first.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Commit or date of the firmware
+      placeholder: e.g. abc1234, or "main on 2026-12-04"
