@@ -1,0 +1,42 @@
+{
+  "slug": "now-playing",
+  "name": "Now Playing",
+  "tagline": "Whatever the Apple TV is playing, as a movie poster.",
+  "status": "shipped",
+  "order": 1,
+  "accent": "#FFB86B",
+  "updated": "2026-12-04",
+  "summary": [
+    "The panel reads a Home Assistant media player and turns the artwork and title into a poster. Big condensed type, the accent colour pulled from the artwork, and the time left at a glance from across the room.",
+    "There are three designs to swipe between, and a tap brings up the same controls as the Home Assistant media card."
+  ],
+  "screens": [
+    {"src": "ferry-theatrical.png", "caption": "Theatrical: the poster on the right, the title set big on a panel tinted from the art."},
+    {"src": "ferry-marquee.png", "caption": "Marquee: the artwork fills the screen, the title sits over a dark fade."},
+    {"src": "ferry-editorial.png", "caption": "Editorial: a sharp poster card on blurred artwork."},
+    {"src": "ferry-controls.png", "caption": "Tap for controls: previous, play or pause, next, power and seek."},
+    {"src": "aurora-theatrical.png", "caption": "Wide TV artwork fills the screen behind a scrim."},
+    {"src": "aurora-marquee.png", "caption": "Episodes show the season and episode under the title."},
+    {"src": "aurora-editorial.png", "caption": "Editorial with wide artwork."},
+    {"src": "youtube-theatrical.png", "caption": "No artwork, as with YouTube: the app's colour takes over."}
+  ],
+  "features": [
+    "Three poster designs: Theatrical, Marquee and Editorial",
+    "Swipe to change design; the panel remembers your pick",
+    "Tap for play, pause, skip, seek and power",
+    "Accent colour taken from the artwork",
+    "Portrait, wide and missing artwork all handled",
+    "Screen sleeps two minutes after the player turns off"
+  ],
+  "needs": [
+    "Elecrow CrowPanel 2.8\" (ESP32, 320 by 240 touch screen)",
+    "Home Assistant with a media player, such as an Apple TV",
+    "A long-lived access token from Home Assistant",
+    "PlatformIO to build and flash over USB"
+  ],
+  "plans": [
+    {"title": "Music layout", "detail": "A square-artwork design for albums, with artist and track.", "when": "next"},
+    {"title": "Updates over Wi-Fi", "detail": "Flash new firmware without plugging the panel in.", "when": "later"},
+    {"title": "Pick the player on the panel", "detail": "Choose which Home Assistant player to follow from the screen.", "when": "later"}
+  ]
+}

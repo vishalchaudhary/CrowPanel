@@ -1,0 +1,9 @@
+secrets.h
+.pio/
+.vscode/
+backup/
+*.bin
+.DS_Store
+tools/preview
+**/tools/preview
+_site/

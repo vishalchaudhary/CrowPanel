@@ -1,0 +1,7 @@
+{
+  "title": "CrowPanel",
+  "description": "Open firmware projects for the Elecrow CrowPanel 2.8-inch touch display, built around Home Assistant.",
+  "repo": "https://github.com/vishalchaudhary/CrowPanel",
+  "branch": "main",
+  "url": "https://crowpanel.getmanythings.com"
+}

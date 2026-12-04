@@ -1,0 +1,8 @@
+{
+  "_help": "Panel ideas that do not have a folder yet. Once a project has a folder with showcase/project.json, take it out of here. 'when' is now, next or later.",
+  "ideas": [
+    {"title": "Room glance", "detail": "Lights, temperature and the scene for one room, with a tap to switch them.", "when": "next"},
+    {"title": "Morning board", "detail": "Weather, the first calendar event and the commute, shown until you leave.", "when": "later"},
+    {"title": "Doorbell snapshot", "detail": "The camera picture pops up when someone rings, then fades back.", "when": "later"}
+  ]
+}
