@@ -92,6 +92,7 @@ static bool pickerUp = false;           // the player picker is showing
 static uint32_t pickerAt = 0;           // last touch on it
 static const uint32_t PICKER_MS = 30000;
 static const uint32_t HOLD_MS = 700;    // a finger held this long opens the picker
+static bool integrationOk = true;       // the CrowPanel integration serves the player list
 static bool templateOk = true;          // Home Assistant renders templates for this token
 static uint32_t lastList = 0;           // when the player list was last read
 static String shownClock;               // what the progress area last showed
@@ -247,7 +248,46 @@ static void addPlayer(const char *id, const char *name, const char *state, const
   players.push_back(p);
 }
 
-// Fast way: Home Assistant renders a short list (needs an admin's token).
+// One player per line: entity_id|name|state|app|area.
+static void parsePlayers(const String &text) {
+  players.clear();
+  int from = 0;
+  while (from < (int)text.length()) {
+    int nl = text.indexOf('\n', from);
+    if (nl < 0) nl = text.length();
+    String f[5];
+    int at = from;
+    for (int i = 0; i < 5; i++) {
+      int bar = i < 4 ? text.indexOf('|', at) : -1;
+      if (bar < 0 || bar > nl) bar = nl;
+      f[i] = text.substring(at, bar);
+      at = min(bar + 1, nl);
+    }
+    f[0].trim();
+    addPlayer(f[0].c_str(), f[1].c_str(), f[2].c_str(), f[3].c_str(), f[4].c_str());
+    from = nl + 1;
+  }
+}
+
+// Fastest: the CrowPanel integration lists the players for a paired panel's
+// own (non-admin) token, in the same format as the template below.
+static bool listByIntegration() {
+  HTTPClient http;
+  if (!beginHa(http, "/api/crowpanel/players")) return false;
+  int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    Serial.printf("player list: %d\n", code);
+    if (code == 404 || code == 401 || code == 403) integrationOk = false;
+    http.end();
+    return false;
+  }
+  String text = http.getString();
+  http.end();
+  parsePlayers(text);
+  return true;
+}
+
+// Fast way without the integration: Home Assistant renders a short list (needs an admin's token).
 static bool listByTemplate() {
   HTTPClient http;
   if (!beginHa(http, "/api/template")) return false;
@@ -268,23 +308,7 @@ static bool listByTemplate() {
   }
   String text = http.getString();
   http.end();
-  players.clear();
-  int from = 0;
-  while (from < (int)text.length()) {
-    int nl = text.indexOf('\n', from);
-    if (nl < 0) nl = text.length();
-    String f[5];
-    int at = from;
-    for (int i = 0; i < 5; i++) {
-      int bar = i < 4 ? text.indexOf('|', at) : -1;
-      if (bar < 0 || bar > nl) bar = nl;
-      f[i] = text.substring(at, bar);
-      at = min(bar + 1, nl);
-    }
-    f[0].trim();
-    addPlayer(f[0].c_str(), f[1].c_str(), f[2].c_str(), f[3].c_str(), f[4].c_str());
-    from = nl + 1;
-  }
+  parsePlayers(text);
   return true;
 }
 
@@ -319,13 +343,13 @@ static bool listByStates() {
 
 static bool listPlayers() {
   uint32_t started = millis();
-  bool ok = (templateOk && listByTemplate()) || listByStates();
+  bool ok = (integrationOk && listByIntegration()) || (templateOk && listByTemplate()) || listByStates();
   lastList = millis();
   std::stable_sort(players.begin(), players.end(), [](const Player &a, const Player &b) {
     return stateRank(a.state) < stateRank(b.state);
   });
   Serial.printf("players: %d in %lu ms (%s)\n", (int)players.size(), millis() - started,
-                templateOk ? "template" : "states");
+                integrationOk ? "integration" : templateOk ? "template" : "states");
   return ok;
 }
 
@@ -369,15 +393,15 @@ static void selectPlayer(const String &choice) {
 // isn't playing, every 10 s while it is.
 static void followPlaying() {
   if (chosen != AUTO) return;
-  uint32_t every = !templateOk ? 15000 : (now.state == "playing" ? 10000 : 0);
+  uint32_t every = !integrationOk && !templateOk ? 15000 : (now.state == "playing" ? 10000 : 0);
   if (lastList && millis() - lastList < every) return;
   if (listPlayers()) showEntity(autoPick(entity.c_str()).c_str());
 }
 
 // ---------- artwork ----------
 
-// The picture file lives in flash, in the second app slot, which this firmware
-// never boots from (it has no over-the-air updates). There is only ever one:
+// The picture file lives in flash, in the "art" partition (partitions.csv),
+// apart from the two app slots that updates use. There is only ever one:
 // each download overwrites the last. Its length is kept in RAM alone, so a
 // half-written picture is never read.
 static const size_t SECTOR = 4096;
@@ -791,7 +815,7 @@ static void openPicker() {
   pickerUp = true;
   pickerAt = millis();
   setBacklight(true);
-  if (!templateOk) message("Players", "Looking for media players...");
+  if (!integrationOk && !templateOk) message("Players", "Looking for media players...");
   if (!listPlayers() && players.empty()) {
     message("Players", "Couldn't list Home Assistant's\nmedia players.");
     delay(2000);
@@ -1345,12 +1369,16 @@ static void handleUnpair() {
 // before the new image is marked bootable. The page task runs this; loop()
 // shows the "Updating" screen and restarts.
 static volatile bool otaActive = false, otaRestart = false;
-static bool otaShown = false, otaAllowed = false;
+static bool otaShown = false, otaAllowed = false, otaStarted = false;
 static String otaError;
 
 static void handleOtaUpload() {
+  // WebServer calls this for any POST body, but server.upload() only exists
+  // for form uploads: anything else would dereference nothing.
+  if (!server.header("Content-Type").startsWith("multipart/form-data")) return;
   HTTPUpload &up = server.upload();
   if (up.status == UPLOAD_FILE_START) {
+    otaStarted = true;
     otaError = "";
     otaAllowed = authorized();
     if (!otaAllowed) return;
@@ -1376,6 +1404,9 @@ static void handleOtaUpload() {
 }
 
 static void handleOtaDone() {
+  bool started = otaStarted;
+  otaStarted = false;
+  if (!started) return authorized() ? sendError(400, "no_firmware") : sendError(401, "unauthorized");
   if (!otaAllowed) return sendError(401, "unauthorized");
   if (otaError.length() || !Update.isFinished()) {
     if (Update.isRunning()) Update.abort();
@@ -1458,8 +1489,8 @@ static void startServices() {
   server.on("/api/settings", HTTP_POST, handlePostSettings);
   server.on("/api/unpair", HTTP_POST, handleUnpair);
   server.on("/api/ota", HTTP_POST, handleOtaDone, handleOtaUpload);
-  const char *headers[] = {"Authorization", "X-MD5"};
-  server.collectHeaders(headers, 2);
+  const char *headers[] = {"Authorization", "X-MD5", "Content-Type"};
+  server.collectHeaders(headers, 3);
   server.onNotFound([] { server.sendHeader("Location", "/"); server.send(302, "text/plain", ""); });
   server.begin();
   xTaskCreatePinnedToCore(serveSetupPage, "setup-page", 8192, nullptr, 1, nullptr, 0);

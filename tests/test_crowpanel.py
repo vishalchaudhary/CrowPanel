@@ -151,3 +151,15 @@ async def test_install_refuses_old_firmware(hass, local_url, panel, hass_ws_clie
     assert not msg["success"] and msg["error"]["code"] == "install_failed"
     assert "USB" in msg["error"]["message"]
     assert not _calls(panel, "POST", "/api/ota")
+
+
+async def test_players_endpoint_for_the_panel_token(hass, local_url, panel, hass_client_no_auth):
+    await _pair(hass, panel)
+    token = _calls(panel, "POST", "/api/settings")[0][2]["ha_token"]
+    hass.states.async_set("media_player.den", "playing", {"friendly_name": "Den | TV", "app_name": "Plex"})
+    client = await hass_client_no_auth()
+    resp = await client.get("/api/crowpanel/players", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status == 200
+    lines = (await resp.text()).splitlines()
+    assert "media_player.den|Den / TV|playing|Plex|" in lines
+    assert (await client.get("/api/crowpanel/players")).status == 401

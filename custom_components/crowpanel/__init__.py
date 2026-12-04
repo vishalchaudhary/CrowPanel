@@ -37,6 +37,7 @@ from .const import (
     PANEL_URL,
     STATIC_URL,
 )
+from .views import CrowPanelPlayersView
 from .websocket import async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -94,6 +95,7 @@ async def async_register_frontend(hass: HomeAssistant) -> None:
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_register_websocket(hass)
+    hass.http.register_view(CrowPanelPlayersView())
     return True
 
 
