@@ -84,16 +84,20 @@ CrowPanel/
 
 ## Contributing
 
-Ideas, issues and new panel projects are welcome.
+Contributions go through the standard GitHub flow:
 
-- **New project:** add a folder with its own `platformio.ini`, `src/` and `README.md`, plus
-  `showcase/project.json` and a few 320 × 240 screenshots. The site picks it up on the next push.
-  The manifest fields are on [Add a project](https://crowpanel.getmanythings.com/add-a-project/).
-- **Never commit credentials.** Keep them in `src/secrets.h`, which is gitignored, and commit a
-  `src/secrets.example.h` with placeholders.
-- **Use artwork you're allowed to share** in screenshots. The Now Playing screenshots use original
-  demo art from `tools/demo_art.py`.
-- **Preview the site** with `cd website && npm ci && npm run dev`.
+1. **Open an issue** to discuss anything bigger than a small fix (bug report or new panel idea).
+2. **Fork** the repo and work on a branch.
+3. **Open a pull request** to `main`. CI builds every firmware project and the website, and checks
+   that no secrets were committed.
+4. **The maintainer reviews** it, may ask for changes, and squash-merges it. Merging publishes the site.
+
+Ground rules: never commit `secrets.h` or tokens, keep personal details (IPs, entity IDs, room
+names, emails) out of code and screenshots, and only use artwork you're allowed to share.
+New panel projects need a `showcase/project.json`, and the site picks them up automatically.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the details, and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
