@@ -5,3 +5,5 @@ dist/
 src/content/docs/projects/
 src/data/projects.json
 public/projects/
+# built by .github/scripts/build-firmware.sh, manifests by sync-projects.mjs
+public/firmware/

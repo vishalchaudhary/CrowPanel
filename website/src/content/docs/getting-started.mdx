@@ -1,12 +1,45 @@
 ---
 title: Getting started
-description: Set up PlatformIO, configure a project and flash it to the CrowPanel.
+description: Install a project on the CrowPanel from your browser, or build and flash it yourself.
 ---
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-Every project in this repository is a standalone [PlatformIO](https://platformio.org/) project for the
-basic Elecrow CrowPanel 2.8". Pick one from the sidebar, then follow these steps. Each project's
-build guide lists anything extra it needs.
+Every project here runs on the basic Elecrow CrowPanel 2.8". The quickest way to start is the installer
+on each project's page: it flashes the panel from your browser and needs no tools.
+
+## Install from your browser
+
+<Steps>
+
+1. Open a project from the sidebar, such as [Now Playing](/projects/now-playing/), in Chrome or Edge on a
+   computer. Phones and iPads can't install.
+
+2. Plug the panel in with a USB data cable and click **Install**. Pick the panel's serial port when the
+   browser asks. A first install offers to erase the panel; updates keep your Wi-Fi and settings.
+
+3. When flashing finishes, the installer asks for your Wi-Fi. Use a 2.4 GHz network.
+
+4. Click **Visit device**. The panel's setup page opens at its address on your network (the panel also
+   shows it on screen). Enter your Home Assistant address, the player to show and an access token, then
+   save. The panel connects straight away.
+
+</Steps>
+
+<Aside>
+If the installer doesn't offer Wi-Fi setup, the panel opens its own setup network instead, `CrowPanel-Setup`.
+The panel shows its password. Join it, open `http://192.168.4.1` and pick your network.
+</Aside>
+
+<Aside type="caution">
+A Home Assistant long-lived token has the same access as your user. The panel keeps it in its own flash and
+never shows it again; changing the Home Assistant address on the setup page clears it. A CrowPanel
+integration for Home Assistant that pairs without a token is planned.
+</Aside>
+
+## Build it yourself
+
+Every project is also a standalone [PlatformIO](https://platformio.org/) project, if you want to change the
+code.
 
 <Steps>
 
@@ -23,25 +56,16 @@ build guide lists anything extra it needs.
    cd CrowPanel/nowplaying-firmware
    ```
 
-3. Copy the example settings and fill them in:
-
-   ```bash
-   cp src/secrets.example.h src/secrets.h
-   ```
-
-   `secrets.h` is gitignored everywhere. It holds your Home Assistant address and token.
-
-4. Connect the panel over USB, find its serial port, and flash:
+3. Connect the panel over USB, find its serial port, and flash:
 
    ```bash
    ls /dev/cu.usbserial-*          # macOS; on Linux look for /dev/ttyUSB*
    pio run -t upload --upload-port /dev/cu.usbserial-XXX
    ```
 
-5. On first start the panel opens a Wi-Fi setup network. Join it, open `http://192.168.4.1`, and pick your 2.4 GHz network. The panel remembers it across flashes.
+4. Set up Wi-Fi and Home Assistant as in steps 3 and 4 above, from the panel's setup network and setup page.
 
 </Steps>
 
-<Aside type="caution">
-Treat `secrets.h` like a password. A Home Assistant long-lived token has the same access as your user.
-</Aside>
+To skip the setup page on your own builds, copy `src/secrets.example.h` to `src/secrets.h` (gitignored)
+and fill it in. Its values are only defaults: anything saved on the setup page wins.

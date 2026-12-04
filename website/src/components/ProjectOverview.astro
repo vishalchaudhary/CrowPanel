@@ -1,6 +1,7 @@
 ---
 import { Badge, LinkButton } from '@astrojs/starlight/components';
 import ScreenFrame from './ScreenFrame.astro';
+import InstallFirmware from './InstallFirmware.astro';
 import data from '../data/projects.json';
 interface Props { slug: string }
 const p = data.projects.find((x) => x.slug === Astro.props.slug)!;
@@ -20,7 +21,8 @@ const [lead, ...rest] = p.screens;
 {p.summary.map((par: string) => <p>{par}</p>)}
 
 <div class="actions not-content">
-	<LinkButton href={`${base}/projects/${p.slug}/build/`} icon="right-arrow">Build guide</LinkButton>
+	{p.installable && <LinkButton href="#install-title" icon="right-arrow">Install</LinkButton>}
+	<LinkButton href={`${base}/projects/${p.slug}/build/`} icon={p.installable ? undefined : 'right-arrow'} variant={p.installable ? 'secondary' : 'primary'}>Build guide</LinkButton>
 	<LinkButton href={`https://github.com/vishalchaudhary/CrowPanel/tree/main/${p.folder}`} variant="secondary" icon="github" iconPlacement="start">View source</LinkButton>
 </div>
 
@@ -29,6 +31,8 @@ const [lead, ...rest] = p.screens;
 		<ScreenFrame src={`${base}/projects/${p.slug}/${lead.src}`} alt={lead.caption ?? p.name} caption={lead.caption} eager />
 	</div>
 )}
+
+{p.installable && <InstallFirmware slug={p.slug} name={p.name} version={p.firmware.version} />}
 
 {p.features.length > 0 && (
 	<>

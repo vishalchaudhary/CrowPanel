@@ -140,7 +140,7 @@ static std::string timeLeft(float seconds) {
 }
 
 static std::string appLabel(const View &v) {
-  return v.app.empty() ? upper(PLAYER_NAME) : upper(v.app) + " \xC2\xB7 " + upper(ROOM_NAME);
+  return v.app.empty() ? upper(playerName()) : upper(v.app) + " \xC2\xB7 " + upper(roomName());
 }
 
 // ---------- the three designs ----------
@@ -250,8 +250,8 @@ static void layoutEditorial(const View &v, bool tall, bool haveArt) {
     addTextAt(barlowSemi13Font, timeLeft(v.duration - v.position).c_str(), tx, 204, 0xFFFF, 96, AL_LEFT);
     addBar(tx, 306, 212, v.position / v.duration, grey(110), acc, 2);
   }
-  addTextAt(barlowLight10Font, fitLine(barlowLight10Font, (v.app.empty() ? upper(PLAYER_NAME)
-                                                                         : upper(v.app) + "  \xC2\xB7  " + upper(PLAYER_NAME)),
+  addTextAt(barlowLight10Font, fitLine(barlowLight10Font, (v.app.empty() ? upper(playerName())
+                                                                         : upper(v.app) + "  \xC2\xB7  " + upper(playerName())),
                                        tw, 102).c_str(),
             tx, 226, grey(190), 102, AL_LEFT);
 }

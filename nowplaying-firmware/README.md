@@ -28,9 +28,27 @@ Condensed. The accent colour is taken from the artwork.
 
 The screen turns off 2 minutes after the player turns off; touch it to wake it.
 
-## Before the first build
+## Install from your browser
 
-Copy `src/secrets.example.h` to `src/secrets.h` (it is gitignored), then:
+The easiest way: open the [Now Playing page](https://crowpanel.getmanythings.com/projects/now-playing/)
+in Chrome or Edge, plug the panel in over USB and click **Install**. The installer
+flashes the latest release, asks for your Wi-Fi, then links to the panel's setup
+page, where you enter the Home Assistant address, the player to show and an
+access token. Nothing to build, and no `secrets.h`.
+
+The setup page stays at `http://<panel address>/` (the panel shows the address
+when it isn't set up yet) for changing the player or token later.
+
+## Build it yourself
+
+The rest of this page is for building from source.
+
+### Optional: built-in settings
+
+Builds need no `secrets.h`: the panel's setup page stores everything. To skip the
+setup page on your own panel, copy `src/secrets.example.h` to `src/secrets.h` (it is
+gitignored) and fill it in. Its values are defaults; anything saved on the setup page
+wins.
 
 1. In Home Assistant open your profile > Security > Long-lived access tokens,
    create a token named "CrowPanel", and paste it into `src/secrets.h` as `HA_TOKEN`.
@@ -39,7 +57,7 @@ Copy `src/secrets.example.h` to `src/secrets.h` (it is gitignored), then:
 3. Pick the player to show with `HA_ENTITY`, and the names printed on screen with
    `ROOM_NAME` and `PLAYER_NAME` (see `src/secrets.example.h`).
 
-## Build and flash
+### Build and flash
 
 ```bash
 cd nowplaying-firmware
@@ -49,7 +67,7 @@ uvx --with pip --from platformio pio run -t upload --upload-port /dev/cu.usbseri
 The serial port name can change between USB sockets; `ls /dev/cu.usbserial-*` lists it.
 Flashing keeps the saved Wi-Fi.
 
-On the first start the panel asks you to tap the arrow in each corner to set up
+Once the panel has joined Wi-Fi the first time, it asks you to tap the arrow in each corner to set up
 touch. Hold a finger on the screen while it starts to do that again.
 
 ## Preview on a computer

@@ -1,0 +1,69 @@
+---
+// One-click install over USB with ESP Web Tools (https://esphome.github.io/esp-web-tools/).
+// After flashing, the installer offers to set up Wi-Fi (Improv serial), then
+// links to the panel's own setup page.
+interface Props { slug: string; name: string; version: string }
+const { slug, name, version } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<section class="install not-content" aria-labelledby="install-title">
+	<div class="copy">
+		<h2 id="install-title">Install from your browser</h2>
+		<p>
+			Plug the CrowPanel into this computer with a USB data cable and click Install. No tools to set up:
+			the browser flashes {name} {version}, then asks for your Wi-Fi.
+		</p>
+		<ol>
+			<li>Click <strong>Install</strong> and pick the panel's serial port.</li>
+			<li>Enter your 2.4 GHz Wi-Fi when asked.</li>
+			<li>Click <strong>Visit device</strong> and connect Home Assistant on the panel's setup page.</li>
+		</ol>
+	</div>
+	<esp-web-install-button manifest={`${base}/firmware/${slug}/manifest.json`}>
+		<button slot="activate" class="go" type="button">Install {name}</button>
+		<p slot="unsupported" class="warn">
+			This browser can't reach USB devices. Use Chrome or Edge on a computer; phones and iPads can't install.
+		</p>
+		<p slot="not-allowed" class="warn">Installing needs this page to be opened over HTTPS.</p>
+	</esp-web-install-button>
+	<p class="fine">
+		A first install offers to erase the panel; an update keeps your Wi-Fi and settings. No port listed? Try another
+		cable (some only charge) or install the{' '}
+		<a href="https://www.silabs.com/developer-tools/usb-to-uart-bridge-vcp-drivers">USB serial driver</a>.
+		Prefer to build it yourself? See the <a href={`${base}/projects/${slug}/build/`}>build guide</a>.
+	</p>
+</section>
+
+<script>
+	import 'esp-web-tools/dist/install-button.js';
+</script>
+
+<style>
+	.install {
+		margin-top: 2rem;
+		padding: 1.5rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.75rem;
+		background: var(--sl-color-bg-nav);
+		display: grid;
+		gap: 1rem;
+	}
+	h2 { margin: 0; font-size: var(--sl-text-h3); }
+	p, ol { margin: 0.5rem 0 0; color: var(--sl-color-gray-2); }
+	ol { padding-left: 1.25rem; }
+	li { margin: 0.2rem 0; }
+	.go {
+		padding: 0.75rem 1.5rem;
+		border: 0;
+		border-radius: 999px;
+		background: var(--sl-color-accent);
+		color: var(--sl-color-black);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.go:hover { background: var(--sl-color-accent-high); }
+	.warn { color: var(--sl-color-orange-high); }
+	.fine { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); }
+	.fine a { color: var(--sl-color-text-accent); }
+</style>

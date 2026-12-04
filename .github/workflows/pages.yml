@@ -1,5 +1,7 @@
 # Builds the site in website/ (Astro + Starlight). website/scripts/sync-projects.mjs
 # pulls in every */showcase/project.json first. Pushes to main publish to GitHub Pages.
+# The firmware job builds every project with a "firmware" block, and the site
+# serves those images to the browser installer (ESP Web Tools) on each project page.
 name: Site
 
 on:
@@ -16,7 +18,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('**/platformio.ini') }}
+      - run: pip install platformio
+      - run: .github/scripts/build-firmware.sh firmware-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: firmware-out
+          if-no-files-found: error
+
   build:
+    needs: firmware
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,6 +50,10 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: website/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: website/public/firmware
       - run: npm ci
       - run: npm run build
       - if: github.event_name != 'pull_request'
