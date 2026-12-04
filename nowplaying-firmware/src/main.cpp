@@ -1493,6 +1493,11 @@ static void startServices() {
   server.collectHeaders(headers, 3);
   server.onNotFound([] { server.sendHeader("Location", "/"); server.send(302, "text/plain", ""); });
   server.begin();
+  // WebServer reads a slow or short request body in a loop that doesn't yield
+  // (up to its 5 s timeout), which starves core 0's idle task and trips the
+  // task watchdog: any malformed POST could reboot the panel. The page task
+  // has core 0 to itself, so its idle watchdog goes; Wi-Fi keeps its own.
+  disableCore0WDT();
   xTaskCreatePinnedToCore(serveSetupPage, "setup-page", 8192, nullptr, 1, nullptr, 0);
   if (MDNS.begin("crowpanel")) {
     MDNS.addService("http", "tcp", 80);
