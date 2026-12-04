@@ -1,0 +1,22 @@
+name: New panel idea
+description: Suggest a new screen for the CrowPanel, or a feature for an existing one.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What would the panel show or do, and where in the home would it sit?
+    validations:
+      required: true
+  - type: textarea
+    id: ha
+    attributes:
+      label: Home Assistant parts it needs
+      description: Kinds of entities or services, e.g. "a weather entity and a calendar". No real entity IDs needed.
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Building it
+      options:
+        - label: I'd like to build this myself and open a PR

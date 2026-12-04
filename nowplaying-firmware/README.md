@@ -3,7 +3,7 @@
 Shows what a Home Assistant media player (an Apple TV, in our case) is playing
 as a movie poster, in one of three designs:
 
-![The three designs and the controls](showcase/sheet.png)
+![The three designs and the controls](showcase/designs.png)
 
 
 - **Theatrical**: the poster on the right, a big condensed title (Bebas Neue)

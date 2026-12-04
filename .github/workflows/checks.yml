@@ -1,0 +1,70 @@
+# Runs on every pull request and push to main: builds each firmware project and
+# checks that no secrets were committed. (The website is built by pages.yml.)
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  projects:
+    name: Find firmware projects
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.find.outputs.list }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: find
+        run: |
+          list=$(find . -mindepth 2 -maxdepth 2 -name platformio.ini -not -path './website/*' \
+            | xargs -n1 dirname | sed 's#^\./##' | sort | jq -R . | jq -cs .)
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          echo "Projects: $list"
+
+  firmware:
+    name: Build ${{ matrix.project }}
+    needs: projects
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJson(needs.projects.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ matrix.project }}-${{ hashFiles(format('{0}/platformio.ini', matrix.project)) }}
+      - run: pip install platformio
+      - name: Use the example secrets
+        working-directory: ${{ matrix.project }}
+        run: test -f src/secrets.h || cp src/secrets.example.h src/secrets.h
+      - name: Build
+        working-directory: ${{ matrix.project }}
+        run: pio run
+
+  secrets:
+    name: No secrets committed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: No secrets.h files
+        run: |
+          if git ls-files | grep -E '(^|/)secrets\.h$'; then
+            echo "::error::secrets.h must never be committed. Remove it and keep secrets.example.h instead."
+            exit 1
+          fi
+      - name: No tokens or private keys
+        run: |
+          # Home Assistant long-lived tokens are JWTs (eyJ...). Also catch private keys.
+          if git grep -nIE 'eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----' -- ':!*package-lock.json'; then
+            echo "::error::A token or private key appears to be committed. Revoke it, then remove it."
+            exit 1
+          fi
