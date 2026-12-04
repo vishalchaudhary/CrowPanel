@@ -45,6 +45,16 @@ struct Settings {
   String haBase, haToken, entity, room, player;
 };
 static Settings cfg;
+
+// The setup page runs in its own task, so a slow Home Assistant call or an
+// artwork download in loop() never leaves a browser waiting. The main loop is
+// the only writer of cfg and chosen; the page reads them under this lock and
+// hands a save over through pendingCfg for loop() to apply.
+static SemaphoreHandle_t cfgLock;  // made at the start of setup()
+struct Locked {
+  Locked() { xSemaphoreTake(cfgLock, portMAX_DELAY); }
+  ~Locked() { xSemaphoreGive(cfgLock); }
+};
 static bool configured() { return cfg.haBase.length() && cfg.haToken.length() && cfg.entity.length(); }
 
 // The player picked on the panel, kept in NVS as "player": "" means cfg.entity,
@@ -345,7 +355,10 @@ static void showEntity(const String &id) {
 
 // Picks what the panel shows: "" (the default player), AUTO, or an entity ID.
 static void selectPlayer(const String &choice) {
-  chosen = choice == cfg.entity ? String("") : choice;
+  {
+    Locked l;
+    chosen = choice == cfg.entity ? String("") : choice;
+  }
   prefs.putString("player", chosen);
   if (chosen == AUTO) showEntity(autoPick(entity.c_str()).c_str());
   else showEntity(chosen.length() ? chosen : cfg.entity);
@@ -972,7 +985,7 @@ static String esc(const String &in) {
   return out;
 }
 
-static String setupPage(const String &note, bool bad) {
+static String setupPage(const String &note, bool bad, const Settings &cfg, const String &chosen) {
   String h;
   h.reserve(4096);
   h += F("<!doctype html><html lang=en><head><meta charset=utf-8>"
@@ -1016,7 +1029,20 @@ static String setupPage(const String &note, bool bad) {
   return h;
 }
 
-static void handleRoot() { server.send(200, "text/html", setupPage("", false)); }
+static Settings pendingCfg;   // a save from the setup page, for loop() to apply
+static String pendingPlayer;
+static bool savePending = false;
+
+static void handleRoot() {
+  Settings now;
+  String choice;
+  {
+    Locked l;
+    now = savePending ? pendingCfg : cfg;
+    choice = savePending ? pendingPlayer : chosen;
+  }
+  server.send(200, "text/html", setupPage("", false, now, choice));
+}
 
 static void handleSave() {
   String url = server.arg("ha_url"), token = server.arg("ha_token"), player = server.arg("entity");
@@ -1025,27 +1051,55 @@ static void handleSave() {
   player.trim();
   player.toLowerCase();
   while (url.endsWith("/")) url.remove(url.length() - 1);
+  Settings next;
+  String choice;
+  {
+    Locked l;
+    next = savePending ? pendingCfg : cfg;
+    choice = savePending ? pendingPlayer : chosen;
+  }
   String why;
   if (!url.startsWith("http://") && !url.startsWith("https://"))
     why = "The address must start with http:// or https://.";
   else if (player != AUTO && (!player.startsWith("media_player.") || player.indexOf(' ') >= 0))
     why = "The media player looks like media_player.living_room, or auto.";
   if (why.length()) {
-    server.send(400, "text/html", setupPage(why, true));
+    server.send(400, "text/html", setupPage(why, true, next, choice));
     return;
   }
   // A new address drops the old token, so nobody on the network can point the
   // panel at another server and have it send your token there.
-  bool moved = url != cfg.haBase;
-  if (token.length()) cfg.haToken = token;
-  else if (moved) cfg.haToken = "";
-  cfg.haBase = url;
-  if (player != AUTO) cfg.entity = player;  // auto keeps the default player as it was
+  bool moved = url != next.haBase;
+  if (token.length()) next.haToken = token;
+  else if (moved) next.haToken = "";
+  next.haBase = url;
+  if (player != AUTO) next.entity = player;  // auto keeps the default player as it was
   String room = server.arg("room"), name = server.arg("player");
   room.trim();
   name.trim();
-  if (room.length()) cfg.room = room;
-  if (name.length()) cfg.player = name;
+  if (room.length()) next.room = room;
+  if (name.length()) next.player = name;
+  {
+    Locked l;
+    pendingCfg = next;
+    pendingPlayer = player;
+    savePending = true;
+  }
+  String note = next.haToken.length() ? "Saved. The panel is connecting to Home Assistant now."
+                                      : "Saved. Now paste an access token to finish.";
+  server.send(200, "text/html", setupPage(note, next.haToken.isEmpty(), next, player));
+}
+
+// Called from loop(): applies a save from the setup page.
+static void applySave() {
+  String player;
+  {
+    Locked l;
+    if (!savePending) return;
+    cfg = pendingCfg;
+    player = pendingPlayer;
+    savePending = false;
+  }
   saveSettings();
   selectPlayer(player);  // the same path as the picker on the panel
   setNames("");
@@ -1053,10 +1107,14 @@ static void handleSave() {
   setupShown = false;
   shownKey = "";
   soon(0);
-  String note = cfg.haToken.length() ? "Saved. The panel is connecting to Home Assistant now."
-                                     : "Saved. Now paste an access token to finish.";
-  server.send(200, "text/html", setupPage(note, cfg.haToken.isEmpty()));
   Serial.println("settings saved");
+}
+
+static void serveSetupPage(void *) {
+  for (;;) {
+    server.handleClient();
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
 }
 
 static void startServices() {
@@ -1064,6 +1122,7 @@ static void startServices() {
   server.on("/save", HTTP_POST, handleSave);
   server.onNotFound([] { server.sendHeader("Location", "/"); server.send(302, "text/plain", ""); });
   server.begin();
+  xTaskCreatePinnedToCore(serveSetupPage, "setup-page", 8192, nullptr, 1, nullptr, 0);
   if (MDNS.begin("crowpanel")) MDNS.addService("http", "tcp", 80);
 }
 
@@ -1106,6 +1165,9 @@ static void connectWifi() {
     wm.stopConfigPortal();
     WiFi.mode(WIFI_STA);
   }
+  // Modem sleep delays mDNS answers and incoming connections by seconds; a
+  // wall panel on USB power can afford to stay awake.
+  WiFi.setSleep(false);
   Serial.printf("wifi ok, ip %s\n", WiFi.localIP().toString().c_str());
 }
 
@@ -1167,6 +1229,7 @@ void setup() {
   tft.setSwapBytes(true);
   pinMode(TFT_BL, OUTPUT);
   digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
+  cfgLock = xSemaphoreCreateMutex();
   prefs.begin("nowplaying", false);
   loadSettings();
   design = prefs.getUChar("design", THEATRICAL) % DESIGNS;
@@ -1188,7 +1251,7 @@ void setup() {
 
 void loop() {
   improv::loop();
-  server.handleClient();
+  applySave();
   handleTouch();
   if (controlsUp && !fingerDown && millis() - controlsAt > CONTROLS_MS) {
     controlsUp = false;
