@@ -1,0 +1,57 @@
+---
+import data from '../data/projects.json';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+type Item = { title: string; detail?: string; project?: { name: string; slug: string } };
+const cols: { key: string; label: string; note: string; items: Item[] }[] = [
+	{ key: 'now', label: 'Now', note: 'In progress', items: [] },
+	{ key: 'next', label: 'Next', note: 'Up after that', items: [] },
+	{ key: 'later', label: 'Later', note: 'On the list', items: [] },
+];
+const col = (k?: string) => cols.find((c) => c.key === k) ?? cols[2];
+for (const p of data.projects) {
+	const ref = { name: p.name, slug: p.slug };
+	if (p.status === 'building') col('now').items.push({ title: p.name, detail: p.tagline, project: ref });
+	if (p.status === 'planned') col('next').items.push({ title: p.name, detail: p.tagline, project: ref });
+	for (const pl of p.plans) col(pl.when).items.push({ ...pl, project: ref });
+}
+for (const idea of data.ideas) col(idea.when).items.push(idea);
+---
+<div class="road not-content">
+	{cols.map((c) => (
+		<section>
+			<header><h2>{c.label}</h2><span>{c.note}</span></header>
+			{c.items.length === 0 ? (
+				<p class="empty">Nothing here right now.</p>
+			) : (
+				<ul>
+					{c.items.map((it) => (
+						<li>
+							{it.project ? (
+								<a class="tag" href={`${base}/projects/${it.project.slug}/`}>{it.project.name}</a>
+							) : (
+								<span class="tag new">New panel</span>
+							)}
+							<strong>{it.title}</strong>
+							{it.detail && <span class="detail">{it.detail}</span>}
+						</li>
+					))}
+				</ul>
+			)}
+		</section>
+	))}
+</div>
+<style>
+	.road { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; margin-top: 1.5rem; }
+	@media (max-width: 50rem) { .road { grid-template-columns: 1fr; } }
+	section { border: 1px solid var(--sl-color-gray-5); border-radius: 0.9rem; padding: 1.1rem; background: var(--sl-color-bg-nav); }
+	header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 0.75rem; }
+	h2 { margin: 0; font-size: var(--sl-text-lg); font-weight: 600; color: var(--sl-color-white); }
+	header span { font-size: var(--sl-text-xs); color: var(--sl-color-gray-3); }
+	ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+	li { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.85rem 0.95rem; border-radius: 0.6rem; background: var(--sl-color-bg); border: 1px solid var(--sl-color-gray-6); }
+	strong { color: var(--sl-color-white); font-weight: 600; }
+	.detail { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); line-height: 1.5; }
+	.tag { align-self: flex-start; font-size: var(--sl-text-xs); font-weight: 600; color: var(--sl-color-text-accent); text-decoration: none; }
+	.tag.new { color: var(--sl-color-gray-3); }
+	.empty { margin: 0; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
+</style>

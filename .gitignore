@@ -6,4 +6,3 @@ backup/
 .DS_Store
 tools/preview
 **/tools/preview
-_site/

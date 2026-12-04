@@ -1,0 +1,47 @@
+---
+title: Getting started
+description: Set up PlatformIO, configure a project and flash it to the CrowPanel.
+---
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+Every project in this repository is a standalone [PlatformIO](https://platformio.org/) project for the
+basic Elecrow CrowPanel 2.8". Pick one from the sidebar, then follow these steps. Each project's
+build guide lists anything extra it needs.
+
+<Steps>
+
+1. Install PlatformIO. The quickest way, if you have [uv](https://docs.astral.sh/uv/), needs no setup:
+
+   ```bash
+   uvx --with pip --from platformio pio --version
+   ```
+
+2. Clone the repository and open the project folder:
+
+   ```bash
+   git clone https://github.com/vishalchaudhary/CrowPanel.git
+   cd CrowPanel/nowplaying-firmware
+   ```
+
+3. Copy the example settings and fill them in:
+
+   ```bash
+   cp src/secrets.example.h src/secrets.h
+   ```
+
+   `secrets.h` is gitignored everywhere. It holds your Home Assistant address and token.
+
+4. Connect the panel over USB, find its serial port, and flash:
+
+   ```bash
+   ls /dev/cu.usbserial-*          # macOS; on Linux look for /dev/ttyUSB*
+   pio run -t upload --upload-port /dev/cu.usbserial-XXX
+   ```
+
+5. On first start the panel opens a Wi-Fi setup network. Join it, open `http://192.168.4.1`, and pick your 2.4 GHz network. The panel remembers it across flashes.
+
+</Steps>
+
+<Aside type="caution">
+Treat `secrets.h` like a password. A Home Assistant long-lived token has the same access as your user.
+</Aside>

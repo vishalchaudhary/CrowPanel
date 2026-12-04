@@ -1,0 +1,55 @@
+---
+title: Add a project
+description: How a new panel project gets its own pages on this site.
+---
+import { Steps, FileTree } from '@astrojs/starlight/components';
+
+The site is built from the repository on every push to `main`. A folder with a
+`showcase/project.json` becomes a project: a card on the home page, an overview page, a build guide
+from its README, and entries on the roadmap.
+
+<FileTree>
+- my-panel-project/
+  - platformio.ini
+  - README.md the build guide page
+  - src/
+    - main.cpp
+    - secrets.example.h placeholders only; secrets.h is gitignored
+  - showcase/
+    - project.json
+    - home.png 320 × 240 screenshots
+</FileTree>
+
+<Steps>
+
+1. Make the folder with its own `platformio.ini`, `src/` and `README.md`.
+2. Add `showcase/project.json`. Copy the one in `nowplaying-firmware/showcase/` to start.
+3. Add a few 320 × 240 PNG screenshots next to it. Use your own or freely licensed artwork.
+4. Push to `main`. The **Site** workflow builds and publishes the site.
+
+</Steps>
+
+## Manifest fields
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `slug` | yes | Page address, `/projects/<slug>/`. Lowercase letters, digits and dashes. |
+| `name` | yes | Project name |
+| `tagline` | yes | One line under the name |
+| `status` | yes | `shipped`, `building` (listed under Now) or `planned` (listed under Next) |
+| `order` | | Position on the home page, lowest first |
+| `updated` | | Date, `YYYY-MM-DD` |
+| `summary` | | Paragraphs for the overview page |
+| `screens` | | List of `{ "src", "caption" }`. The first is the card image and the lead screenshot. |
+| `features`, `needs` | | Lists for the overview page |
+| `plans` | | List of `{ "title", "detail", "when" }`, with `when` set to `now`, `next` or `later` |
+
+Ideas for panels that don't have a folder yet go in `website/roadmap.json`.
+
+## Previewing the site
+
+```bash
+cd website
+npm ci
+npm run dev
+```
