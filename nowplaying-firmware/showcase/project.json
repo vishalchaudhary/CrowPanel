@@ -6,6 +6,7 @@
   "order": 1,
   "accent": "#FFB86B",
   "updated": "2026-12-04",
+  "firmware": {"version": "2.1.0", "env": "crowpanel28", "chip": "ESP32"},
   "summary": [
     "The panel reads a Home Assistant media player and turns the artwork and title into a poster. Big condensed type, the accent colour pulled from the artwork, and the time left at a glance from across the room.",
     "There are three designs to swipe between, and a tap brings up the same controls as the Home Assistant media card."
@@ -31,8 +32,8 @@
   "needs": [
     "Elecrow CrowPanel 2.8\" (ESP32, 320 by 240 touch screen)",
     "Home Assistant with a media player, such as an Apple TV",
-    "A long-lived access token from Home Assistant",
-    "PlatformIO to build and flash over USB"
+    "A long-lived access token from Home Assistant, pasted into the panel's setup page",
+    "Chrome or Edge on a computer and a USB data cable, to install"
   ],
   "plans": [
     {"title": "Music layout", "detail": "A square-artwork design for albums, with artist and track.", "when": "next"},

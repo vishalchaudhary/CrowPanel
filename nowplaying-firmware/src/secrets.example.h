@@ -1,5 +1,7 @@
 #pragma once
-// Copy this file to secrets.h (gitignored) and fill it in. Treat secrets.h like a password.
+// Optional. The panel's setup page (http://<panel address>/) stores these, so
+// browser-installed panels need no secrets.h. For your own builds you can copy
+// this file to secrets.h (gitignored) to set defaults. Treat secrets.h like a password.
 
 // Home Assistant address as the panel sees it (no trailing slash).
 #define HA_BASE "http://homeassistant.local:8123"

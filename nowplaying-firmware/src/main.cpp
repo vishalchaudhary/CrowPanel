@@ -6,15 +6,22 @@
 // down (or tap the player's name) to pick which media player to show, or
 // "Auto" to follow whichever one is playing.
 //
+// Setup needs no code changes: the web installer flashes it and hands over the
+// Wi-Fi details (Improv serial), and the panel's own setup page at
+// http://<panel address>/ stores the Home Assistant address, token and player
+// in flash.
+//
 // The board has no PSRAM, so the artwork is decoded in small blocks and
 // drawn straight to the screen instead of into a full frame buffer. The
 // picture file itself is kept in the unused second app slot in flash (only the
 // current one), so a swipe redraws without a download.
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <TFT_eSPI.h>
+#include <WebServer.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
 #include <esp_heap_caps.h>
@@ -26,15 +33,36 @@
 
 #include "esp32/rom/tjpgd.h"
 #include "design.h"
-#include "config.h"  // secrets.h (HA_BASE, HA_TOKEN) and the player to show
+#include "config.h"  // defaults; the setup page stores the real settings
+#include "improv.h"
 #include "picker.h"
 
-// The player picked on the panel, kept in NVS as "player": "" means HA_ENTITY
-// from config.h, AUTO follows whichever player is playing. selectPlayer is the
-// one place that changes it, so a later Home Assistant integration can set the
-// player the same way.
+// The Home Assistant connection, the default player and its names, kept in
+// NVS ("nowplaying": ha_url, ha_token, entity, room_name, player_name). The
+// setup page writes them; config.h (and a developer's secrets.h) gives the
+// defaults.
+struct Settings {
+  String haBase, haToken, entity, room, player;
+};
+static Settings cfg;
+
+// The setup page runs in its own task, so a slow Home Assistant call or an
+// artwork download in loop() never leaves a browser waiting. The main loop is
+// the only writer of cfg and chosen; the page reads them under this lock and
+// hands a save over through pendingCfg for loop() to apply.
+static SemaphoreHandle_t cfgLock;  // made at the start of setup()
+struct Locked {
+  Locked() { xSemaphoreTake(cfgLock, portMAX_DELAY); }
+  ~Locked() { xSemaphoreGive(cfgLock); }
+};
+static bool configured() { return cfg.haBase.length() && cfg.haToken.length() && cfg.entity.length(); }
+
+// The player picked on the panel, kept in NVS as "player": "" means cfg.entity,
+// AUTO follows whichever player is playing. selectPlayer is the one place that
+// changes it, so a later Home Assistant integration can set the player the
+// same way.
 static String chosen;
-static String entity = HA_ENTITY;  // the player shown now
+static String entity;  // the player shown now
 
 static const uint32_t POLL_MS = 2000;
 static const uint32_t SCREEN_OFF_MS = 2 * 60 * 1000;  // after the Apple TV turns off
@@ -127,8 +155,8 @@ static bool beginHa(HTTPClient &http, const String &path) {
   http.setConnectTimeout(4000);
   http.setTimeout(8000);
   http.useHTTP10(true);
-  if (!http.begin(String(HA_BASE) + path)) return false;
-  http.addHeader("Authorization", String("Bearer ") + HA_TOKEN);
+  if (!http.begin(cfg.haBase + path)) return false;
+  http.addHeader("Authorization", "Bearer " + cfg.haToken);
   return true;
 }
 
@@ -300,12 +328,12 @@ static bool listPlayers() {
   return ok;
 }
 
-// The names on screen: config.h's for the configured player, otherwise Home
+// The names on screen: the setup page's for the default player, otherwise Home
 // Assistant's name and area.
 static void setNames(const String &friendly) {
-  if (entity == HA_ENTITY) {
-    playerName = PLAYER_NAME;
-    roomName = ROOM_NAME;
+  if (entity == cfg.entity) {
+    playerName = cfg.player.c_str();
+    roomName = cfg.room.c_str();
     return;
   }
   playerName = friendly.length() ? friendly.c_str() : entity.c_str();
@@ -325,12 +353,15 @@ static void showEntity(const String &id) {
   Serial.printf("player %s\n", entity.c_str());
 }
 
-// Picks what the panel shows: "" (config.h), AUTO, or an entity ID.
+// Picks what the panel shows: "" (the default player), AUTO, or an entity ID.
 static void selectPlayer(const String &choice) {
-  chosen = choice == HA_ENTITY ? String("") : choice;
+  {
+    Locked l;
+    chosen = choice == cfg.entity ? String("") : choice;
+  }
   prefs.putString("player", chosen);
   if (chosen == AUTO) showEntity(autoPick(entity.c_str()).c_str());
-  else showEntity(chosen.length() ? chosen : String(HA_ENTITY));
+  else showEntity(chosen.length() ? chosen : cfg.entity);
 }
 
 // Auto: look again for a player that's playing. Every poll while this one
@@ -729,7 +760,6 @@ static void calibrateTouch() {
 }
 
 static void setupTouch() {
-  prefs.begin("nowplaying", false);
   uint16_t cal[5];
   // Hold a finger on the screen while it starts to calibrate again.
   bool held = tft.getTouchRawZ() > 400;
@@ -915,45 +945,262 @@ static void handleTouch() {
   onRelease();
 }
 
+// ---------- settings and the setup page ----------
+
+static String stored(const char *key, const char *fallback) {
+  return prefs.isKey(key) ? prefs.getString(key) : String(fallback);
+}
+
+static void loadSettings() {
+  cfg.haBase = stored("ha_url", HA_BASE);
+  cfg.haToken = stored("ha_token", HA_TOKEN);
+  cfg.entity = stored("entity", HA_ENTITY);
+  cfg.room = stored("room_name", ROOM_NAME);
+  cfg.player = stored("player_name", PLAYER_NAME);
+}
+
+static void saveSettings() {
+  prefs.putString("ha_url", cfg.haBase);
+  prefs.putString("ha_token", cfg.haToken);
+  prefs.putString("entity", cfg.entity);
+  prefs.putString("room_name", cfg.room);
+  prefs.putString("player_name", cfg.player);
+}
+
+static String panelAddress() { return "http://" + WiFi.localIP().toString() + "/"; }
+
+static WebServer server(80);
+static bool setupShown = false;  // the "open this address" screen is up
+
+static String esc(const String &in) {
+  String out;
+  for (char c : in) {
+    if (c == '&') out += "&amp;";
+    else if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (c == '"') out += "&quot;";
+    else if (c == '\'') out += "&#39;";
+    else out += c;
+  }
+  return out;
+}
+
+static String setupPage(const String &note, bool bad, const Settings &cfg, const String &chosen) {
+  String h;
+  h.reserve(4096);
+  h += F("<!doctype html><html lang=en><head><meta charset=utf-8>"
+         "<meta name=viewport content='width=device-width,initial-scale=1'><title>CrowPanel setup</title><style>"
+         "body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#141b30;color:#e8ebf2}"
+         "main{max-width:32rem;margin:0 auto;padding:2rem 1.25rem}h1{margin:0;font-size:1.6rem}"
+         ".sub{margin:.2rem 0 1.5rem;color:#9aa3b8}label{display:block;margin:1rem 0 .3rem;font-weight:600}"
+         "input{box-sizing:border-box;width:100%;padding:.6rem .7rem;border:1px solid #3a4560;border-radius:.4rem;"
+         "background:#0d1222;color:inherit;font:inherit}small{display:block;margin-top:.3rem;color:#9aa3b8}"
+         "button{margin-top:1.5rem;padding:.7rem 1.4rem;border:0;border-radius:.4rem;background:#ffb86b;color:#141b30;"
+         "font:inherit;font-weight:700;cursor:pointer}.note{padding:.7rem .9rem;border-radius:.4rem;background:#1f3a2a}"
+         ".bad{background:#4a1f26}fieldset{margin:1.5rem 0 0;padding:0 1rem 1rem;border:1px solid #3a4560;border-radius:.4rem}"
+         "legend{padding:0 .4rem;color:#9aa3b8}a{color:#ffb86b}</style></head><body><main>"
+         "<h1>CrowPanel</h1><p class=sub>Now Playing &middot; firmware " FW_VERSION "</p>");
+  if (note.length()) h += String("<p class='note") + (bad ? " bad" : "") + "'>" + note + "</p>";
+  h += F("<form method=post action=/save>"
+         "<label for=ha_url>Home Assistant address</label>"
+         "<input id=ha_url name=ha_url required placeholder='http://homeassistant.local:8123' value='");
+  h += esc(cfg.haBase);
+  h += F("'><small>As the panel sees it on your network, without a trailing slash.</small>"
+         "<label for=entity>Media player</label>"
+         "<input id=entity name=entity required placeholder='media_player.living_room' value='");
+  h += esc(chosen == AUTO ? String(AUTO) : chosen.length() ? chosen : cfg.entity);
+  h += F("'><small>The entity ID, from Settings &gt; Entities in Home Assistant, or <b>auto</b> to follow "
+         "whichever player is playing. You can also hold a finger on the panel to pick one.</small>"
+         "<label for=room>Room name</label><input id=room name=room value='");
+  h += esc(cfg.room);
+  h += F("'><label for=player>Player name</label><input id=player name=player value='");
+  h += esc(cfg.player);
+  h += F("'><small>Printed on screen when nothing is playing.</small>"
+         "<fieldset><legend>Access token</legend><label for=ha_token>Long-lived access token</label>"
+         "<input id=ha_token name=ha_token type=password autocomplete=off placeholder='");
+  h += cfg.haToken.length() ? F("Saved. Leave blank to keep it.") : F("Paste the token here");
+  h += F("'><small>In Home Assistant open your profile &gt; Security &gt; Long-lived access tokens &gt; "
+         "Create token. The panel never shows it again, and changing the address above clears it.</small>"
+         "<small>A CrowPanel integration for Home Assistant that pairs without a token is planned. "
+         "Once it ships, this token becomes the advanced option.</small></fieldset>"
+         "<button>Save</button></form>"
+         "<p><small><a href='https://crowpanel.getmanythings.com/projects/now-playing/'>Help and source</a></small></p>"
+         "</main></body></html>");
+  return h;
+}
+
+static Settings pendingCfg;   // a save from the setup page, for loop() to apply
+static String pendingPlayer;
+static bool savePending = false;
+
+static void handleRoot() {
+  Settings now;
+  String choice;
+  {
+    Locked l;
+    now = savePending ? pendingCfg : cfg;
+    choice = savePending ? pendingPlayer : chosen;
+  }
+  server.send(200, "text/html", setupPage("", false, now, choice));
+}
+
+static void handleSave() {
+  String url = server.arg("ha_url"), token = server.arg("ha_token"), player = server.arg("entity");
+  url.trim();
+  token.trim();
+  player.trim();
+  player.toLowerCase();
+  while (url.endsWith("/")) url.remove(url.length() - 1);
+  Settings next;
+  String choice;
+  {
+    Locked l;
+    next = savePending ? pendingCfg : cfg;
+    choice = savePending ? pendingPlayer : chosen;
+  }
+  String why;
+  if (!url.startsWith("http://") && !url.startsWith("https://"))
+    why = "The address must start with http:// or https://.";
+  else if (player != AUTO && (!player.startsWith("media_player.") || player.indexOf(' ') >= 0))
+    why = "The media player looks like media_player.living_room, or auto.";
+  if (why.length()) {
+    server.send(400, "text/html", setupPage(why, true, next, choice));
+    return;
+  }
+  // A new address drops the old token, so nobody on the network can point the
+  // panel at another server and have it send your token there.
+  bool moved = url != next.haBase;
+  if (token.length()) next.haToken = token;
+  else if (moved) next.haToken = "";
+  next.haBase = url;
+  if (player != AUTO) next.entity = player;  // auto keeps the default player as it was
+  String room = server.arg("room"), name = server.arg("player");
+  room.trim();
+  name.trim();
+  if (room.length()) next.room = room;
+  if (name.length()) next.player = name;
+  {
+    Locked l;
+    pendingCfg = next;
+    pendingPlayer = player;
+    savePending = true;
+  }
+  String note = next.haToken.length() ? "Saved. The panel is connecting to Home Assistant now."
+                                      : "Saved. Now paste an access token to finish.";
+  server.send(200, "text/html", setupPage(note, next.haToken.isEmpty(), next, player));
+}
+
+// Called from loop(): applies a save from the setup page.
+static void applySave() {
+  String player;
+  {
+    Locked l;
+    if (!savePending) return;
+    cfg = pendingCfg;
+    player = pendingPlayer;
+    savePending = false;
+  }
+  saveSettings();
+  selectPlayer(player);  // the same path as the picker on the panel
+  setNames("");
+  failures = 0;
+  setupShown = false;
+  shownKey = "";
+  soon(0);
+  Serial.println("settings saved");
+}
+
+static void serveSetupPage(void *) {
+  for (;;) {
+    server.handleClient();
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}
+
+static void startServices() {
+  server.on("/", HTTP_GET, handleRoot);
+  server.on("/save", HTTP_POST, handleSave);
+  server.onNotFound([] { server.sendHeader("Location", "/"); server.send(302, "text/plain", ""); });
+  server.begin();
+  xTaskCreatePinnedToCore(serveSetupPage, "setup-page", 8192, nullptr, 1, nullptr, 0);
+  if (MDNS.begin("crowpanel")) MDNS.addService("http", "tcp", 80);
+}
+
 // ---------- main ----------
+
+static WiFiManager wm;
+
+// Improv: the web installer sent Wi-Fi details over USB.
+static bool joinWifi(const String &ssid, const String &pass) {
+  message("Wi-Fi setup", "Joining " + ssid + "...");
+  WiFi.begin(ssid.c_str(), pass.c_str());  // remembered for the next start
+  uint32_t t = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t < 20000) delay(100);
+  bool ok = WiFi.status() == WL_CONNECTED;
+  if (!ok) message("Wi-Fi setup", "Couldn't join " + ssid + ".\nCheck the password and try again.");
+  return ok;
+}
 
 static void connectWifi() {
   char pass[9];
   snprintf(pass, sizeof(pass), "%08u", (unsigned)(esp_random() % 100000000UL));
   static const char *ap = "CrowPanel-Setup";
-  WiFiManager wm;
-  wm.setConnectTimeout(30);
-  wm.setConfigPortalTimeout(600);
-  wm.setAPCallback([&pass](WiFiManager *) {
-    message("Wi-Fi setup", String("1. On your phone, join this Wi-Fi:\n     ") + ap +
+  wm.setConnectTimeout(20);
+  wm.setConfigPortalBlocking(false);
+  wm.setAPCallback([pass](WiFiManager *) {
+    message("Wi-Fi setup", String("Set up from the web installer, or:\n1. Join this Wi-Fi: ") + ap +
                                "\n     password: " + pass +
                                "\n2. Open http://192.168.4.1\n3. Pick your 2.4 GHz network");
   });
   message("Now playing", "Connecting to Wi-Fi...");
-  if (!wm.autoConnect(ap, pass)) ESP.restart();
+  if (!wm.autoConnect(ap, pass)) {
+    // The portal stays open while we also listen for the installer over USB.
+    uint32_t t = millis();
+    while (WiFi.status() != WL_CONNECTED) {
+      wm.process();
+      improv::loop();
+      if (millis() - t > 600000) ESP.restart();
+      delay(10);
+    }
+    wm.stopConfigPortal();
+    WiFi.mode(WIFI_STA);
+  }
+  // Modem sleep delays mDNS answers and incoming connections by seconds; a
+  // wall panel on USB power can afford to stay awake.
+  WiFi.setSleep(false);
   Serial.printf("wifi ok, ip %s\n", WiFi.localIP().toString().c_str());
 }
 
 static void poll() {
   lastPoll = millis();
+  if (!configured()) {
+    if (!setupShown && WiFi.status() == WL_CONNECTED) {
+      setBacklight(true);
+      message("Almost there", "On a phone or computer, open\n" + panelAddress() +
+                                  "\nto connect Home Assistant.");
+      setupShown = true;
+    }
+    return;
+  }
   if (WiFi.status() == WL_CONNECTED && !pickerUp) followPlaying();
   Media m;
   if (WiFi.status() != WL_CONNECTED || !fetchState(m)) {
     failures++;
     if (failures == 3) {
-      String why = lastCode == 401 ? String("Home Assistant refused the token.\nMake a new one and flash again.")
-                   : lastCode > 0  ? "Home Assistant answered " + String(lastCode) + "."
-                                   : String("Can't reach ") + HA_BASE + ".";
+      String why = lastCode == 401 ? "Home Assistant refused the token.\nPaste a new one at\n" + panelAddress()
+                   : lastCode > 0  ? "Home Assistant answered " + String(lastCode) + ".\nCheck the player at\n" +
+                                        panelAddress()
+                                   : "Can't reach " + cfg.haBase + ".";
       setBacklight(true);
       message("No connection", why + "\nRetrying...");
     }
-    if (failures >= 60) ESP.restart();
+    if (failures >= 60 && lastCode != 401) ESP.restart();
     if (WiFi.status() != WL_CONNECTED) WiFi.reconnect();
     return;
   }
   failures = 0;
   now = m;
-  if (entity != HA_ENTITY && m.name.length() && playerName != m.name.c_str()) setNames(m.name);
+  if (entity != cfg.entity && m.name.length() && playerName != m.name.c_str()) setNames(m.name);
   if (pickerUp) return;  // the picker stays until a choice or Close
   String key = screenKey(m);
   if (key != shownKey) {
@@ -976,26 +1223,35 @@ static void poll() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("\nCrowPanel now playing");
+  Serial.println("\nCrowPanel now playing " FW_VERSION);
   tft.init();
   tft.setRotation(1);
   tft.setSwapBytes(true);
   pinMode(TFT_BL, OUTPUT);
   digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
-  setupTouch();
+  cfgLock = xSemaphoreCreateMutex();
+  prefs.begin("nowplaying", false);
+  loadSettings();
   design = prefs.getUChar("design", THEATRICAL) % DESIGNS;
   chosen = prefs.getString("player", "");
-  if (chosen.length() && chosen != AUTO) entity = chosen;
+  entity = chosen.length() && chosen != AUTO ? chosen : cfg.entity;
   setNames("");
+  improv::begin({"CrowPanel Now Playing", FW_VERSION, "ESP32", "CrowPanel"}, joinWifi);
+  // Wi-Fi comes before touch setup, so the web installer can hand over Wi-Fi
+  // right after flashing, before anyone has tapped the screen.
   WiFi.mode(WIFI_STA);
   connectWifi();
+  setupTouch();
+  startServices();
   setenv("TZ", "UTC0", 1);
   tzset();
   configTime(0, 0, "pool.ntp.org", "time.google.com");
-  message("Now playing", String("Reading ") + playerName.c_str() + "...");
+  if (configured()) message("Now playing", String("Reading ") + playerName.c_str() + "...");
 }
 
 void loop() {
+  improv::loop();
+  applySave();
   handleTouch();
   if (controlsUp && !fingerDown && millis() - controlsAt > CONTROLS_MS) {
     controlsUp = false;

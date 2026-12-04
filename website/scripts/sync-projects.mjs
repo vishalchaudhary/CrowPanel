@@ -5,8 +5,11 @@
 //   src/content/docs/projects/<slug>/index.mdx   overview page (from the manifest)
 //   src/content/docs/projects/<slug>/build.md    build guide (the folder's README.md)
 //   public/projects/<slug>/*.png                 the screenshots listed in the manifest
+//   public/firmware/<slug>/manifest.json         web installer manifest, for projects with "firmware"
 // and src/data/projects.json, which the home page, roadmap and sidebar read.
-// All of these are generated, so they are gitignored.
+// All of these are generated, so they are gitignored. The firmware images
+// themselves (public/firmware/<slug>/*.bin) come from
+// .github/scripts/build-firmware.sh, which CI runs before this.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -105,6 +108,39 @@ editUrl: https://github.com/vishalchaudhary/CrowPanel/edit/main/${p.folder}/READ
 ---
 ${body}`,
 		);
+	}
+	p.installable = false;
+	if (p.firmware) {
+		// ESP Web Tools manifest. The parts are flashed separately, not as one merged
+		// image, so the stored Wi-Fi and settings (NVS, between them) survive an update.
+		const dir = path.join(site, 'public', 'firmware', p.slug);
+		const parts = [
+			{ path: 'bootloader.bin', offset: 0x1000 },
+			{ path: 'partitions.bin', offset: 0x8000 },
+			{ path: 'boot_app0.bin', offset: 0xe000 },
+			{ path: 'firmware.bin', offset: 0x10000 },
+		];
+		for (const key of ['version', 'env', 'chip']) {
+			if (!p.firmware[key]) fail(`${p.folder}: "firmware" needs "${key}"`);
+		}
+		if (parts.every((part) => fs.existsSync(path.join(dir, part.path)))) {
+			fs.writeFileSync(
+				path.join(dir, 'manifest.json'),
+				JSON.stringify(
+					{
+						name: `CrowPanel ${p.name}`,
+						version: p.firmware.version,
+						new_install_prompt_erase: true,
+						builds: [{ chipFamily: p.firmware.chip, parts }],
+					},
+					null,
+					2,
+				),
+			);
+			p.installable = true;
+		} else {
+			console.warn(`sync-projects: no firmware images for ${p.slug} in public/firmware/${p.slug}; the install button is hidden`);
+		}
 	}
 	p.statusLabel = statusLabel[p.status];
 	p.statusVariant = statusVariant[p.status];
