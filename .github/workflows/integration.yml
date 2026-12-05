@@ -25,9 +25,6 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # Repository topics and a GitHub release are only needed for the default
-          # HACS list; installing as a custom repository works without them.
-          ignore: topics
 
   tests:
     runs-on: ubuntu-latest
