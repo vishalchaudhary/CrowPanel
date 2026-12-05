@@ -6,7 +6,7 @@
   "order": 1,
   "accent": "#FFB86B",
   "updated": "2026-12-04",
-  "firmware": {"version": "2.3.0", "env": "crowpanel28", "chip": "ESP32"},
+  "firmware": {"version": "2.3.1", "env": "crowpanel28", "chip": "ESP32"},
   "summary": [
     "The panel reads a Home Assistant media player and turns the artwork and title into a poster. Big condensed type, the accent colour pulled from the artwork, and the time left at a glance from across the room.",
     "There are three designs to swipe between, and a tap brings up the same controls as the Home Assistant media card."
