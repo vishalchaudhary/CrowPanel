@@ -93,6 +93,8 @@ static uint32_t pickerAt = 0;           // last touch on it
 static const uint32_t PICKER_MS = 30000;
 static const uint32_t HOLD_MS = 700;    // a finger held this long opens the picker
 static bool integrationOk = true;       // the CrowPanel integration serves the player list
+static uint32_t integrationTried = 0;   // when it last refused; asked again after INTEGRATION_RETRY_MS
+static const uint32_t INTEGRATION_RETRY_MS = 5 * 60 * 1000;
 static bool templateOk = true;          // Home Assistant renders templates for this token
 static uint32_t lastList = 0;           // when the player list was last read
 static String shownClock;               // what the progress area last showed
@@ -277,7 +279,12 @@ static bool listByIntegration() {
   int code = http.GET();
   if (code != HTTP_CODE_OK) {
     Serial.printf("player list: %d\n", code);
-    if (code == 404 || code == 401 || code == 403) integrationOk = false;
+    // Missing (no integration, or Home Assistant still starting): use the slower
+    // ways for now and ask again in a few minutes.
+    if (code == 404 || code == 401 || code == 403) {
+      integrationOk = false;
+      integrationTried = millis();
+    }
     http.end();
     return false;
   }
@@ -343,6 +350,7 @@ static bool listByStates() {
 
 static bool listPlayers() {
   uint32_t started = millis();
+  if (!integrationOk && millis() - integrationTried > INTEGRATION_RETRY_MS) integrationOk = true;
   bool ok = (integrationOk && listByIntegration()) || (templateOk && listByTemplate()) || listByStates();
   lastList = millis();
   std::stable_sort(players.begin(), players.end(), [](const Player &a, const Player &b) {
