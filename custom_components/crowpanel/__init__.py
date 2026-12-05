@@ -44,7 +44,7 @@ _LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.UPDATE]
-VERSION = "0.2.0"
+VERSION = "0.2.2"
 
 
 class CrowPanelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -74,8 +74,16 @@ type CrowPanelConfigEntry = ConfigEntry[CrowPanelData]
 
 
 async def async_register_frontend(hass: HomeAssistant) -> None:
-    """Serves the page's files and puts CrowPanel in the sidebar (admins only)."""
+    """Serves the page, the commands behind it, and puts CrowPanel in the sidebar (admins only).
+
+    Runs from async_setup, and also from the "set up a new panel" option of the
+    config flow, where the integration isn't set up yet (no panels paired).
+    """
     store = hass.data.setdefault(DOMAIN, {})
+    if not store.get("api"):
+        store["api"] = True
+        async_register_websocket(hass)
+        hass.http.register_view(CrowPanelPlayersView())
     if not store.get("static"):
         store["static"] = True
         await hass.http.async_register_static_paths(
@@ -94,8 +102,11 @@ async def async_register_frontend(hass: HomeAssistant) -> None:
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    async_register_websocket(hass)
-    hass.http.register_view(CrowPanelPlayersView())
+    store = hass.data.setdefault(DOMAIN, {})
+    if not store.get("api"):
+        store["api"] = True
+        async_register_websocket(hass)
+        hass.http.register_view(CrowPanelPlayersView())
     return True
 
 

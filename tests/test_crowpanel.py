@@ -163,3 +163,18 @@ async def test_players_endpoint_for_the_panel_token(hass, local_url, panel, hass
     lines = (await resp.text()).splitlines()
     assert "media_player.den|Den / TV|playing|Plex|" in lines
     assert (await client.get("/api/crowpanel/players")).status == 401
+
+
+async def test_sidebar_works_before_any_panel(hass, hass_ws_client, aioclient_mock):
+    """Set up a new panel from this browser: the page must load with no panels paired yet."""
+    from .conftest import mock_site
+
+    mock_site(aioclient_mock)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "install"})
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "crowpanel/panels"})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["panels"] == []
+    assert msg["result"]["projects"][0]["manifest_url"].endswith("now-playing/manifest.json")
