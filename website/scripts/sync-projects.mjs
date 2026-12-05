@@ -6,10 +6,12 @@
 //   src/content/docs/projects/<slug>/build.md    build guide (the folder's README.md)
 //   public/projects/<slug>/*.png                 the screenshots listed in the manifest
 //   public/firmware/<slug>/manifest.json         web installer manifest, for projects with "firmware"
+//   public/firmware/catalog.json                 what Home Assistant offers as updates and projects
 // and src/data/projects.json, which the home page, roadmap and sidebar read.
 // All of these are generated, so they are gitignored. The firmware images
 // themselves (public/firmware/<slug>/*.bin) come from
 // .github/scripts/build-firmware.sh, which CI runs before this.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +31,7 @@ const reset = (dir) => {
 };
 
 const projects = [];
+const catalog = []; // public/firmware/catalog.json, read by the Home Assistant integration
 for (const entry of fs.readdirSync(repo, { withFileTypes: true })) {
 	if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'website') continue;
 	const manifest = path.join(repo, entry.name, 'showcase', 'project.json');
@@ -138,6 +141,16 @@ ${body}`,
 				),
 			);
 			p.installable = true;
+			// Over-the-air updates send only the app image; the flash layout stays.
+			const image = fs.readFileSync(path.join(dir, 'firmware.bin'));
+			catalog.push({
+				slug: p.slug,
+				name: p.name,
+				tagline: p.tagline,
+				version: p.firmware.version,
+				manifest: `${p.slug}/manifest.json`,
+				ota: { path: `${p.slug}/firmware.bin`, size: image.length, md5: crypto.createHash('md5').update(image).digest('hex') },
+			});
 		} else {
 			console.warn(`sync-projects: no firmware images for ${p.slug} in public/firmware/${p.slug}; the install button is hidden`);
 		}
@@ -152,4 +165,10 @@ fs.writeFileSync(
 	path.join(site, 'src', 'data', 'projects.json'),
 	JSON.stringify({ projects, ideas: roadmap.ideas ?? [] }, null, 2),
 );
-console.log(`sync-projects: ${projects.length} project(s)`);
+if (catalog.length) {
+	fs.writeFileSync(
+		path.join(site, 'public', 'firmware', 'catalog.json'),
+		JSON.stringify({ version: 1, projects: catalog }, null, 2),
+	);
+}
+console.log(`sync-projects: ${projects.length} project(s), ${catalog.length} with firmware`);

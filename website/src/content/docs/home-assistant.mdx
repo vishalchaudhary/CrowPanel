@@ -1,6 +1,6 @@
 ---
 title: Home Assistant
-description: Pair CrowPanels with Home Assistant and manage them from the CrowPanel page in the sidebar.
+description: Install, pair, update and manage CrowPanels from the CrowPanel page in Home Assistant's sidebar.
 ---
 import { Steps, Aside } from '@astrojs/starlight/components';
 
@@ -10,22 +10,53 @@ its Wi-Fi and what Home Assistant sends it.
 
 ## Install the integration
 
+On Home Assistant 2026.11 and later, community add-ons come from the built-in **Marketplace**
+(it replaced HACS):
+
 <Steps>
 
-1. In Home Assistant open **HACS**, then the menu (⋮) > **Custom repositories**.
+1. Go to **Settings > Marketplace** and select **Add from link** (top right).
 
-2. Add `https://github.com/vishalchaudhary/CrowPanel` with the type **Integration**.
+2. Enter `vishalchaudhary/CrowPanel` and select **Add**. Choose **Integration** if it asks for a type,
+   and connect GitHub if it asks.
 
-3. Find **CrowPanel** in HACS, download it, and restart Home Assistant.
+3. Open **CrowPanel**, install it, and restart Home Assistant when it asks.
 
 </Steps>
+
+On older versions with HACS: in HACS open the menu (⋮) > **Custom repositories**, add
+`https://github.com/vishalchaudhary/CrowPanel` with the type **Integration**, download **CrowPanel**,
+and restart.
+
+## Set up a new panel from Home Assistant
+
+You can flash a new panel straight from Home Assistant, the way WLED's and ESPHome's web installers work:
+
+<Steps>
+
+1. Go to **Settings > Devices & services > Add integration > CrowPanel** and choose **Set up a new panel
+   from this browser**. This adds **CrowPanel** to the sidebar.
+
+2. Plug the panel into the computer you're using with a USB data cable.
+
+3. On the **CrowPanel** page select **Install**, pick the panel's port, and enter your Wi-Fi when asked.
+
+4. The panel joins Wi-Fi and appears under **Found on your network**. Select **Pair** and type the code
+   the panel shows.
+
+</Steps>
+
+<Aside type="caution">
+Browsers only allow USB in **Chrome or Edge on a computer**, and only on secure pages. If you open Home
+Assistant over plain `http://`, use its `https://` address (a Home Assistant Cloud address works), or the
+installer on [Getting started](/getting-started/), which does the same and works from any computer.
+</Aside>
 
 ## Pair a panel
 
 <Steps>
 
-1. Install a project on the panel from its page on this site, and set up Wi-Fi. See
-   [Getting started](/getting-started/).
+1. Install a project on the panel (above, or from [Getting started](/getting-started/)) and set up Wi-Fi.
 
 2. Home Assistant finds the panel on your network and shows it under **Settings > Devices & services**
    as discovered. Click **Add**. If it doesn't appear, add the **CrowPanel** integration by hand and enter
@@ -42,14 +73,23 @@ its Wi-Fi and what Home Assistant sends it.
 Every paired panel appears on the **CrowPanel** page in the sidebar (for administrators). For each one
 you can choose:
 
-- **Project**: what the panel runs. Today that is Now Playing; switching projects over Wi-Fi comes
-  with over-the-air updates.
+- **Project**: what the panel runs. Choosing another one installs it over Wi-Fi in about a minute.
 - **Media player**: one player, or **Follow whatever is playing**.
 - **Design**: Theatrical, Marquee or Editorial.
 - **Player name** and **Room name**: the words printed on screen. Picking a player fills them in from
   Home Assistant.
 
 You can still pick the player on the panel itself: hold a finger on the screen.
+
+## Updates
+
+Each panel has a **Firmware** update entity, so new versions show up under **Settings > Updates** like any
+other device. Installing one downloads it from this site, checks it, and sends it to the panel over
+Wi-Fi; the panel checks it again before it restarts into it. Your Wi-Fi, pairing and settings stay.
+
+Panels on firmware older than 2.3 need one install over USB first (the flash layout changed to make room
+for updates). Use **Set up a new panel** on the CrowPanel page, or the installer on this site; the panel
+keeps its settings.
 
 ## What the integration sets up
 
@@ -68,7 +108,7 @@ and choose to erase it. That clears its pairing and settings.
 
 ## Without the integration
 
-If you don't use HACS, open the panel's address in a browser and use **Advanced: connect with an access
+If you'd rather not add the integration, open the panel's address in a browser and use **Advanced: connect with an access
 token instead**. Enter Home Assistant's address, the media player and a
 [long-lived access token](https://www.home-assistant.io/docs/authentication/#your-account-profile).
 Changing the address clears the token, so the panel can't be pointed at another server to collect it.

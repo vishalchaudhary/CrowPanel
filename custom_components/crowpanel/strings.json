@@ -4,8 +4,10 @@
     "step": {
       "user": {
         "title": "Add a CrowPanel",
-        "description": "Enter the panel's address. The panel shows it on screen until it is set up; crowpanel.local works on most networks.",
-        "data": { "host": "Address" }
+        "menu_options": {
+          "manual": "Pair a panel that is already running",
+          "install": "Set up a new panel from this browser (USB)"
+        }
       },
       "confirm": {
         "title": "CrowPanel found",
@@ -14,12 +16,23 @@
       "pair": {
         "title": "Enter the code on the panel",
         "description": "The panel now shows a 6-digit code. It works for 2 minutes.",
-        "data": { "code": "Code" }
+        "data": {
+          "code": "Code"
+        }
       },
       "player": {
         "title": "Pick what it shows",
         "description": "Choose the media player to show first. You can change it, the design and the names later on the CrowPanel page in the sidebar.",
-        "data": { "player": "Media player" }
+        "data": {
+          "player": "Media player"
+        }
+      },
+      "manual": {
+        "title": "Add a CrowPanel",
+        "description": "Enter the panel's address. The panel shows it on screen until it is set up; crowpanel.local works on most networks.",
+        "data": {
+          "host": "Address"
+        }
       }
     },
     "error": {
@@ -32,7 +45,15 @@
       "already_paired": "This panel is paired with another Home Assistant. Remove it there first, or reinstall it with erase from the web installer.",
       "cannot_connect": "Couldn't reach the panel.",
       "not_crowpanel": "This device doesn't look like a CrowPanel.",
-      "no_url": "Home Assistant doesn't know its own local address. Set it under Settings > System > Network."
+      "no_url": "Home Assistant doesn't know its own local address. Set it under Settings > System > Network.",
+      "use_sidebar": "Open CrowPanel in the sidebar and select Install. Plug the panel into this computer with USB first; it needs Chrome or Edge, and Home Assistant opened over HTTPS."
+    }
+  },
+  "entity": {
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
     }
   }
 }

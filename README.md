@@ -50,14 +50,16 @@ You need the basic CrowPanel 2.8" (ESP32 model), a USB data cable, and Home Assi
 1. **Install a project from your browser.** Open its page, for example
    [Now Playing](https://crowpanel.getmanythings.com/projects/now-playing/), in Chrome or Edge, plug the
    panel in and click **Install**. The installer flashes it and sets up Wi-Fi.
-2. **Add the CrowPanel integration to Home Assistant.** In HACS, add this repository as a custom
-   repository (type: Integration), install **CrowPanel** and restart Home Assistant.
+2. **Add the CrowPanel integration to Home Assistant.** In **Settings > Marketplace** (Home Assistant
+   2026.11+), select **Add from link** and enter `vishalchaudhary/CrowPanel`; on older versions add it to
+   HACS as a custom repository (type: Integration). Install **CrowPanel** and restart Home Assistant.
+   The CrowPanel page can also flash new panels over USB from the browser.
 3. **Pair the panel.** Home Assistant finds it under Settings > Devices & services. Enter the code shown
    on the panel's screen and pick a media player. No access token to create or paste.
 4. **Change it from the sidebar.** The **CrowPanel** page in Home Assistant's sidebar sets each panel's
-   player, design and names.
+   project, player, design and names. Firmware updates arrive in Settings > Updates and install over Wi-Fi.
 
-Details, and a token-based fallback for setups without HACS, are in
+Details, and a token-based fallback for setups without the integration, are in
 [Getting started](https://crowpanel.getmanythings.com/getting-started/) and
 [Home Assistant](https://crowpanel.getmanythings.com/home-assistant/). To build from source with
 PlatformIO, see each project's build guide.
@@ -82,7 +84,7 @@ CrowPanel/
 │   ├── tools/               previews, font and screenshot generators
 │   └── showcase/            project.json + screenshots for the website
 ├── custom_components/
-│   └── crowpanel/           the Home Assistant integration (HACS): pairing and the sidebar page
+│   └── crowpanel/           the Home Assistant integration: install, pairing, updates and the sidebar page
 ├── website/                 the site (Astro Starlight), built from every showcase/
 └── .github/workflows/       builds and publishes the site to GitHub Pages
 ```

@@ -21,6 +21,7 @@
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <TFT_eSPI.h>
+#include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
@@ -66,7 +67,7 @@ static String entity;  // the player shown now
 
 static const uint32_t POLL_MS = 2000;
 static const uint32_t SCREEN_OFF_MS = 2 * 60 * 1000;  // after the Apple TV turns off
-static const size_t MAX_ART = 512 * 1024;
+static const size_t MAX_ART = 448 * 1024;  // the "art" partition in partitions.csv
 
 TFT_eSPI tft;
 Preferences prefs;
@@ -91,6 +92,7 @@ static bool pickerUp = false;           // the player picker is showing
 static uint32_t pickerAt = 0;           // last touch on it
 static const uint32_t PICKER_MS = 30000;
 static const uint32_t HOLD_MS = 700;    // a finger held this long opens the picker
+static bool integrationOk = true;       // the CrowPanel integration serves the player list
 static bool templateOk = true;          // Home Assistant renders templates for this token
 static uint32_t lastList = 0;           // when the player list was last read
 static String shownClock;               // what the progress area last showed
@@ -246,7 +248,46 @@ static void addPlayer(const char *id, const char *name, const char *state, const
   players.push_back(p);
 }
 
-// Fast way: Home Assistant renders a short list (needs an admin's token).
+// One player per line: entity_id|name|state|app|area.
+static void parsePlayers(const String &text) {
+  players.clear();
+  int from = 0;
+  while (from < (int)text.length()) {
+    int nl = text.indexOf('\n', from);
+    if (nl < 0) nl = text.length();
+    String f[5];
+    int at = from;
+    for (int i = 0; i < 5; i++) {
+      int bar = i < 4 ? text.indexOf('|', at) : -1;
+      if (bar < 0 || bar > nl) bar = nl;
+      f[i] = text.substring(at, bar);
+      at = min(bar + 1, nl);
+    }
+    f[0].trim();
+    addPlayer(f[0].c_str(), f[1].c_str(), f[2].c_str(), f[3].c_str(), f[4].c_str());
+    from = nl + 1;
+  }
+}
+
+// Fastest: the CrowPanel integration lists the players for a paired panel's
+// own (non-admin) token, in the same format as the template below.
+static bool listByIntegration() {
+  HTTPClient http;
+  if (!beginHa(http, "/api/crowpanel/players")) return false;
+  int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    Serial.printf("player list: %d\n", code);
+    if (code == 404 || code == 401 || code == 403) integrationOk = false;
+    http.end();
+    return false;
+  }
+  String text = http.getString();
+  http.end();
+  parsePlayers(text);
+  return true;
+}
+
+// Fast way without the integration: Home Assistant renders a short list (needs an admin's token).
 static bool listByTemplate() {
   HTTPClient http;
   if (!beginHa(http, "/api/template")) return false;
@@ -267,23 +308,7 @@ static bool listByTemplate() {
   }
   String text = http.getString();
   http.end();
-  players.clear();
-  int from = 0;
-  while (from < (int)text.length()) {
-    int nl = text.indexOf('\n', from);
-    if (nl < 0) nl = text.length();
-    String f[5];
-    int at = from;
-    for (int i = 0; i < 5; i++) {
-      int bar = i < 4 ? text.indexOf('|', at) : -1;
-      if (bar < 0 || bar > nl) bar = nl;
-      f[i] = text.substring(at, bar);
-      at = min(bar + 1, nl);
-    }
-    f[0].trim();
-    addPlayer(f[0].c_str(), f[1].c_str(), f[2].c_str(), f[3].c_str(), f[4].c_str());
-    from = nl + 1;
-  }
+  parsePlayers(text);
   return true;
 }
 
@@ -318,13 +343,13 @@ static bool listByStates() {
 
 static bool listPlayers() {
   uint32_t started = millis();
-  bool ok = (templateOk && listByTemplate()) || listByStates();
+  bool ok = (integrationOk && listByIntegration()) || (templateOk && listByTemplate()) || listByStates();
   lastList = millis();
   std::stable_sort(players.begin(), players.end(), [](const Player &a, const Player &b) {
     return stateRank(a.state) < stateRank(b.state);
   });
   Serial.printf("players: %d in %lu ms (%s)\n", (int)players.size(), millis() - started,
-                templateOk ? "template" : "states");
+                integrationOk ? "integration" : templateOk ? "template" : "states");
   return ok;
 }
 
@@ -368,15 +393,15 @@ static void selectPlayer(const String &choice) {
 // isn't playing, every 10 s while it is.
 static void followPlaying() {
   if (chosen != AUTO) return;
-  uint32_t every = !templateOk ? 15000 : (now.state == "playing" ? 10000 : 0);
+  uint32_t every = !integrationOk && !templateOk ? 15000 : (now.state == "playing" ? 10000 : 0);
   if (lastList && millis() - lastList < every) return;
   if (listPlayers()) showEntity(autoPick(entity.c_str()).c_str());
 }
 
 // ---------- artwork ----------
 
-// The picture file lives in flash, in the second app slot, which this firmware
-// never boots from (it has no over-the-air updates). There is only ever one:
+// The picture file lives in flash, in the "art" partition (partitions.csv),
+// apart from the two app slots that updates use. There is only ever one:
 // each download overwrites the last. Its length is kept in RAM alone, so a
 // half-written picture is never read.
 static const size_t SECTOR = 4096;
@@ -390,10 +415,10 @@ static void freeArt() {
   artLen = 0;
 }
 
+// The cover picture lives in its own flash partition ("art" in partitions.csv),
+// not in RAM: the panel has no PSRAM and big posters didn't fit.
 static const esp_partition_t *artSlot() {
-  const esp_partition_t *p =
-      esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
-  return p && p->address != esp_ota_get_running_partition()->address ? p : nullptr;
+  return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "art");
 }
 
 // Copies the response body to flash. The caller has freed the old picture.
@@ -790,7 +815,7 @@ static void openPicker() {
   pickerUp = true;
   pickerAt = millis();
   setBacklight(true);
-  if (!templateOk) message("Players", "Looking for media players...");
+  if (!integrationOk && !templateOk) message("Players", "Looking for media players...");
   if (!listPlayers() && players.empty()) {
     message("Players", "Couldn't list Home Assistant's\nmedia players.");
     delay(2000);
@@ -1201,9 +1226,10 @@ static void handleInfo() {
   JsonDocument doc;
   doc["id"] = deviceId();
   doc["model"] = "CrowPanel 2.8\"";
-  doc["project"] = "now-playing";
+  doc["project"] = PROJECT;
   doc["version"] = FW_VERSION;
   doc["paired"] = isPaired();
+  doc["ota"] = true;  // takes firmware from Home Assistant at POST /api/ota
   sendJson(200, doc);
 }
 
@@ -1337,6 +1363,85 @@ static void handleUnpair() {
   Serial.println("unpaired");
 }
 
+// Firmware updates and project switches from Home Assistant: a multipart
+// upload of an app image to POST /api/ota, like Arduino's HTTPUpdateServer and
+// WLED's /update, but only with the paired key. An X-MD5 header is checked
+// before the new image is marked bootable. The page task runs this; loop()
+// shows the "Updating" screen and restarts.
+static volatile bool otaActive = false, otaRestart = false;
+static bool otaShown = false, otaAllowed = false, otaStarted = false;
+static String otaError;
+
+static void handleOtaUpload() {
+  // WebServer calls this for any POST body, but server.upload() only exists
+  // for form uploads: anything else would dereference nothing.
+  if (!server.header("Content-Type").startsWith("multipart/form-data")) return;
+  HTTPUpload &up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    otaStarted = true;
+    otaError = "";
+    otaAllowed = authorized();
+    if (!otaAllowed) return;
+    otaActive = true;
+    Serial.printf("update: receiving %s\n", up.filename.c_str());
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+      otaError = Update.errorString();
+      return;
+    }
+    String md5 = server.header("X-MD5");
+    if (md5.length() == 32) Update.setMD5(md5.c_str());
+  } else if (!otaAllowed || otaError.length()) {
+    return;  // not ours, or already failed: let the rest of the upload drain
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (Update.write(up.buf, up.currentSize) != up.currentSize) otaError = Update.errorString();
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (!Update.end(true)) otaError = Update.errorString();
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    Update.abort();
+    otaError = "upload aborted";
+    otaActive = false;
+  }
+}
+
+static void handleOtaDone() {
+  bool started = otaStarted;
+  otaStarted = false;
+  if (!started) return authorized() ? sendError(400, "no_firmware") : sendError(401, "unauthorized");
+  if (!otaAllowed) return sendError(401, "unauthorized");
+  if (otaError.length() || !Update.isFinished()) {
+    if (Update.isRunning()) Update.abort();
+    Serial.printf("update: failed: %s\n", otaError.c_str());
+    JsonDocument doc;
+    doc["error"] = "update_failed";
+    doc["detail"] = otaError.length() ? otaError : String("no firmware in the upload");
+    sendJson(500, doc);
+    otaActive = false;
+    return;
+  }
+  Serial.println("update: done, restarting");
+  server.send(200, "application/json", "{\"restarting\":true}");
+  otaRestart = true;
+}
+
+// Called from loop(): true while an update is coming in, so nothing else draws.
+static bool showUpdate() {
+  if (otaRestart) {
+    delay(500);  // let the answer reach Home Assistant
+    ESP.restart();
+  }
+  if (otaActive && !otaShown) {
+    otaShown = true;
+    setBacklight(true);
+    controlsUp = false;
+    message("Updating", "Home Assistant is installing new\nfirmware. Don't unplug the panel.\nIt restarts when it's done.");
+  } else if (!otaActive && otaShown) {
+    otaShown = false;
+    shownKey = "";
+    soon(0);
+  }
+  return otaActive;
+}
+
 // Called from loop(): shows the pairing code while Home Assistant waits for it.
 static bool pairingUp = false;
 static void showPairing() {
@@ -1383,10 +1488,16 @@ static void startServices() {
   server.on("/api/settings", HTTP_GET, handleGetSettings);
   server.on("/api/settings", HTTP_POST, handlePostSettings);
   server.on("/api/unpair", HTTP_POST, handleUnpair);
-  const char *headers[] = {"Authorization"};
-  server.collectHeaders(headers, 1);
+  server.on("/api/ota", HTTP_POST, handleOtaDone, handleOtaUpload);
+  const char *headers[] = {"Authorization", "X-MD5", "Content-Type"};
+  server.collectHeaders(headers, 3);
   server.onNotFound([] { server.sendHeader("Location", "/"); server.send(302, "text/plain", ""); });
   server.begin();
+  // WebServer reads a slow or short request body in a loop that doesn't yield
+  // (up to its 5 s timeout), which starves core 0's idle task and trips the
+  // task watchdog: any malformed POST could reboot the panel. The page task
+  // has core 0 to itself, so its idle watchdog goes; Wi-Fi keeps its own.
+  disableCore0WDT();
   xTaskCreatePinnedToCore(serveSetupPage, "setup-page", 8192, nullptr, 1, nullptr, 0);
   if (MDNS.begin("crowpanel")) {
     MDNS.addService("http", "tcp", 80);
@@ -1394,7 +1505,7 @@ static void startServices() {
     MDNS.addService("crowpanel", "tcp", 80);
     MDNS.addServiceTxt("crowpanel", "tcp", "id", deviceId());
     MDNS.addServiceTxt("crowpanel", "tcp", "version", FW_VERSION);
-    MDNS.addServiceTxt("crowpanel", "tcp", "project", "now-playing");
+    MDNS.addServiceTxt("crowpanel", "tcp", "project", PROJECT);
   }
 }
 
@@ -1526,6 +1637,10 @@ void setup() {
 
 void loop() {
   improv::loop();
+  if (showUpdate()) {
+    delay(15);
+    return;
+  }
   applySave();
   showPairing();
   handleTouch();

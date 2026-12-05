@@ -47,7 +47,18 @@ class CrowPanelConfigFlow(ConfigFlow, domain=DOMAIN):
         return CrowPanelApi(async_get_clientsession(self.hass), self._host, self._port, key)
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Added by hand: ask for the panel's address."""
+        """Added by hand: a panel that's already running, or a new one to set up from this browser."""
+        return self.async_show_menu(step_id="user", menu_options=["manual", "install"])
+
+    async def async_step_install(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """A new panel: the CrowPanel sidebar page flashes it over USB, then pairs it."""
+        from . import async_register_frontend  # noqa: PLC0415
+
+        await async_register_frontend(self.hass)
+        return self.async_abort(reason="use_sidebar")
+
+    async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask for the panel's address."""
         errors: dict[str, str] = {}
         if user_input is not None:
             self._host = user_input[CONF_HOST].strip().removeprefix("http://").rstrip("/")
@@ -58,7 +69,7 @@ class CrowPanelConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 return await self._found(info)
         return self.async_show_form(
-            step_id="user",
+            step_id="manual",
             data_schema=vol.Schema({vol.Required(CONF_HOST, default=self._host or "crowpanel.local"): str}),
             errors=errors,
         )

@@ -27,3 +27,7 @@
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
 #endif
+
+// Which CrowPanel project this firmware is (the "slug" in showcase/project.json).
+// Home Assistant uses it to offer the right updates.
+#define PROJECT "now-playing"
